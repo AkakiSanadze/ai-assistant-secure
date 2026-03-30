@@ -1,0 +1,3151 @@
+/*
+ Legacy stylesheet for non-.kc styles and layout specifics.
+ Duplicated resets/typography/colors moved to tokens/base.
+ Keep this file for legacy classes and layout tweaks only.
+*/
+:root {
+    /* Font size variable for customization */
+    --message-font-size: 16px;
+
+    /* Light theme colors (default) */
+    --color-bg: #ffffff;
+    --color-surface: #f8fafc;
+    --color-elev: #ffffff;
+    --color-text: #1e293b;
+    --color-text-muted: #64748b;
+    --color-border: #e2e8f0;
+    --color-primary: #3b82f6;
+    --color-primary-hover: #2563eb;
+    --color-primary-active: #1d4ed8;
+    --color-danger: #ef4444;
+    --color-focus: #3b82f6;
+
+    /* Legacy light theme colors for backward compatibility */
+    --primary-bg-color: #fafafa;
+    --secondary-bg-color: #fff;
+    --tertiary-bg-color: #f5f5f5;
+    --text-color: #111111;
+    --text-color-secondary: #333333;
+    --text-color-assistant: var(--text-color);
+    --border-color: #e0e0e0;
+    --border-color-soft: #e8e8e8;
+    --border-color-input: #cccccc;
+    --accent-color: #555555;
+    --accent-color-dark: #444444;
+    --accent-color-light: #f0f0f0;
+    --destructive-color: #cc5555;
+    --primary-accent-color: #8052c8;
+    --primary-accent-color-rgb: 128, 82, 200;
+    --primary-accent-color-dark: #6a3dad;
+    --destructive-color-dark: #bb4444;
+    --success-color: #55aa77;
+    --warning-color: #ddaa55;
+    --info-color: #5588aa;
+    --link-color: var(--accent-color);
+    --link-color-hover: var(--accent-color-dark);
+    --icon-color: #777777;
+    --icon-hover-bg: var(--tertiary-bg-color);
+    --icon-hover-color: var(--accent-color);
+    --icon-active-bg: var(--border-color);
+
+    /* Chat bubbles */
+    --chat-bubble-user-bg: var(--accent-color);
+    --chat-bubble-user-text: #fff;
+    --chat-bubble-assistant-bg: var(--tertiary-bg-color);
+    --chat-bubble-assistant-text: var(--text-color-assistant);
+
+    /* Toggle switches */
+    --switch-bg-color: #cccccc;
+    --switch-slider-color: white;
+    --switch-checked-bg-color: var(--accent-color);
+
+    /* Animations */
+    --transition-speed: 0.2s;
+    --transition-timing: ease;
+
+    /* Shadows */
+    --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+    --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+}
+
+/* System theme support - automatically apply dark theme based on system preference */
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) {
+        /* General color variables for system dark theme */
+        --color-bg: #171923;
+        --color-surface: #1A202C;
+        --color-elev: #2D3748;
+        --color-text: #F7FAFC;
+        --color-text-muted: #CBD5E0;
+        --color-border: #2D3748;
+        --color-primary: #7B61FF;
+        --color-primary-hover: #8F7BFF;
+        --color-primary-active: #6C50FB;
+        --color-danger: #FC8181;
+        --color-focus: #7B61FF;
+
+        /* Chat-specific variables */
+        --primary-bg-color: #171923;
+        /* უფრო თანამედროვე ძალიან მუქი ნაცრისფერი */
+        --secondary-bg-color: #1A202C;
+        /* მუქი ნაცრისფერი ელემენტებისთვის */
+        --tertiary-bg-color: #2D3748;
+        /* ოდნავ უფრო ღია მუქი ნაცრისფერი */
+        --text-color: #F7FAFC;
+        /* ღია ნაცრისფერი/თეთრი ტექსტი */
+        --text-color-secondary: #CBD5E0;
+        /* უფრო ღია მეორადი ტექსტი */
+        --text-color-assistant: #E2E8F0;
+        --border-color: #2D3748;
+        /* უფრო მუქი საზღვარი */
+        --border-color-soft: #1A202C;
+        --border-color-input: #4A5568;
+        --primary-accent-color: #7B61FF;
+        /* უფრო ღია ინდიგოსფერი მუქი თემისთვის */
+        --primary-accent-color-rgb: 123, 97, 255;
+        --primary-accent-color-dark: #6C50FB;
+        --secondary-accent-color: #9F7AEA;
+        /* უფრო ღია იისფერი მუქი თემისთვის */
+        --destructive-color: #FC8181;
+        /* უფრო ღია წითელი მუქი თემისთვის */
+        --destructive-color-dark: #F56565;
+        --success-color: #48BB78;
+        /* უფრო ღია მწვანე */
+        --warning-color: #F6AD55;
+        /* უფრო ღია ყვითელი */
+        --info-color: #63B3ED;
+        /* უფრო ღია ლურჯი */
+        --link-color: #7B61FF;
+        --link-color-hover: #8F7BFF;
+        --icon-color: #A0AEC0;
+        --icon-hover-bg: #2D3748;
+        --icon-hover-color: #E2E8F0;
+        --icon-active-bg: #4A5568;
+
+        --chat-bubble-user-bg: var(--primary-accent-color);
+        --chat-bubble-user-text: #F7FAFC;
+        /* ღია ტექსტი მუქ ლურჯზე კონტრასტისთვის */
+        --chat-bubble-assistant-bg: var(--tertiary-bg-color);
+        --chat-bubble-assistant-text: var(--text-color-assistant);
+
+        --switch-bg-color: #4A5568;
+        /* უფრო მუქი ტოგლის ფონი */
+        --switch-slider-color: #2D3748;
+        /* უფრო მუქი სლაიდერი */
+        --switch-checked-bg-color: var(--primary-accent-color);
+    }
+}
+
+:root[data-theme="dark"] {
+    /* General color variables for dark theme */
+    --color-bg: #171923;
+    --color-surface: #1A202C;
+    --color-elev: #2D3748;
+    --color-text: #F7FAFC;
+    --color-text-muted: #CBD5E0;
+    --color-border: #2D3748;
+    --color-primary: #7B61FF;
+    --color-primary-hover: #8F7BFF;
+    --color-primary-active: #6C50FB;
+    --color-danger: #FC8181;
+    --color-focus: #7B61FF;
+
+    /* Chat-specific variables */
+    --primary-bg-color: #171923;
+    /* უფრო თანამედროვე ძალიან მუქი ნაცრისფერი */
+    --secondary-bg-color: #1A202C;
+    /* მუქი ნაცრისფერი ელემენტებისთვის */
+    --tertiary-bg-color: #2D3748;
+    /* ოდნავ უფრო ღია მუქი ნაცრისფერი */
+    --text-color: #F7FAFC;
+    /* ღია ნაცრისფერი/თეთრი ტექსტი */
+    --text-color-secondary: #CBD5E0;
+    /* უფრო ღია მეორადი ტექსტი */
+    --text-color-assistant: #E2E8F0;
+    --border-color: #2D3748;
+    /* უფრო მუქი საზღვარი */
+    --border-color-soft: #1A202C;
+    --border-color-input: #4A5568;
+    --primary-accent-color: #7B61FF;
+    /* უფრო ღია ინდიგოსფერი მუქი თემისთვის */
+    --primary-accent-color-rgb: 123, 97, 255;
+    --primary-accent-color-dark: #6C50FB;
+    --secondary-accent-color: #9F7AEA;
+    /* უფრო ღია იისფერი მუქი თემისთვის */
+    --destructive-color: #FC8181;
+    /* უფრო ღია წითელი მუქი თემისთვის */
+    --destructive-color-dark: #F56565;
+    --success-color: #48BB78;
+    /* უფრო ღია მწვანე */
+    --warning-color: #F6AD55;
+    /* უფრო ღია ყვითელი */
+    --info-color: #63B3ED;
+    /* უფრო ღია ლურჯი */
+    --link-color: #7B61FF;
+    --link-color-hover: #8F7BFF;
+    --icon-color: #A0AEC0;
+    --icon-hover-bg: #2D3748;
+    --icon-hover-color: #E2E8F0;
+    --icon-active-bg: #4A5568;
+
+    --chat-bubble-user-bg: var(--primary-accent-color);
+    --chat-bubble-user-text: #F7FAFC;
+    /* ღია ტექსტი მუქ ლურჯზე კონტრასტისთვის */
+    --chat-bubble-assistant-bg: var(--tertiary-bg-color);
+    --chat-bubble-assistant-text: var(--text-color-assistant);
+
+    --switch-bg-color: #4A5568;
+    /* უფრო მუქი ტოგლის ფონი */
+    --switch-slider-color: #2D3748;
+    /* უფრო მუქი სლაიდერი */
+    --switch-checked-bg-color: var(--primary-accent-color);
+}
+
+/* style.css - თანამედროვე & მინიმალისტური UI */
+
+/* გლობალური გადატვირთვა და საბაზისო სტილი */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: var(--font-sans);
+    font-size: var(--fs-2);
+    line-height: var(--lh-normal);
+    color: var(--color-text);
+    background-color: var(--color-bg);
+    min-width: 320px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color var(--duration-medium) var(--ease-standard),
+        color var(--duration-medium) var(--ease-standard);
+}
+
+/* კონტეინერი პოპაპისთვის, გვერდითი პანელისთვის, პარამეტრებისთვის */
+.container {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    /* სრული სიმაღლე გვერდითი პანელისთვის/პარამეტრებისთვის */
+    max-width: 100%;
+    margin: 0 auto;
+}
+
+.popup-container {
+    width: 380px;
+    /* კონკრეტული სიგანე პოპაპისთვის */
+    max-height: 600px;
+    box-shadow: var(--shadow-lg);
+    border-radius: 12px;
+    /* უფრო მომრგვალებული კუთხეები */
+    background-color: var(--secondary-bg-color);
+    overflow: hidden;
+    /* შვილები მომრგვალებულ საზღვრებში */
+}
+
+.side-panel-container {
+    background-color: var(--secondary-bg-color);
+    border-left: 1px solid var(--border-color);
+    width: 100%;
+    height: 100vh;
+    overflow: hidden;
+}
+
+/* სათაურები */
+.popup-header,
+.side-panel-header,
+.options-header {
+    display: flex;
+    align-items: center;
+    padding: 14px 16px;
+    /* Uniform padding */
+    border-bottom: 1px solid var(--border-color-soft);
+    background-color: var(--secondary-bg-color);
+    transition: all var(--transition-speed) var(--transition-timing);
+    justify-content: center;
+}
+
+.options-header h1 {
+    font-size: 1.3em;
+    /* ოდნავ უფრო დიდი */
+    font-weight: 600;
+    /* ცოტა უფრო მუქი */
+    color: var(--text-color);
+}
+
+/* ფორმის ელემენტების სტილი */
+/* Scope legacy inputs so they don't override .kc- components */
+select:not(.kc-select),
+input[type="text"]:not(.kc-input),
+input[type="url"]:not(.kc-input),
+input[type="number"]:not(.kc-input),
+input[type="password"]:not(.kc-input),
+textarea:not(.kc-textarea) {
+    width: 100%;
+    padding: 10px 14px;
+    /* Uniform padding */
+    margin-bottom: 12px;
+    border: 1px solid var(--border-color-input);
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 0.95em;
+    /* Uniform size */
+    background-color: var(--secondary-bg-color);
+    color: var(--text-color);
+    transition: all var(--transition-speed) var(--transition-timing);
+}
+
+/* Do not affect .kc-* focus visuals */
+select:not(.kc-select):focus,
+input[type="text"]:not(.kc-input):focus,
+input[type="url"]:not(.kc-input):focus,
+input[type="number"]:not(.kc-input):focus,
+input[type="password"]:not(.kc-input):focus,
+textarea:not(.kc-textarea):focus {
+    border-color: var(--primary-accent-color);
+    box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.2);
+    /* ინდიგოს გამჭვირვალე ჩრდილი */
+    outline: none;
+}
+
+textarea:not(.kc-textarea) {
+    resize: vertical;
+    min-height: 60px;
+}
+
+label {
+    display: block;
+    margin-bottom: 8px;
+    /* ოდნავ მეტი */
+    font-weight: 500;
+    color: var(--text-color-secondary);
+}
+
+/* ღილაკები */
+button,
+.button {
+    padding: 10px 14px;
+    /* Uniform padding */
+    font-size: 0.95em;
+    font-weight: 500;
+    border-radius: 8px;
+    border: none;
+    cursor: pointer;
+    transition: all var(--transition-speed) var(--transition-timing);
+    text-align: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+button:active,
+.button:active {
+    transform: scale(0.98);
+}
+
+/* მთავარი ღილაკი (მაგ., გაგზავნა, შენახვა) */
+button.primary,
+button#send-btn,
+button#save-model-btn {
+    background-color: var(--primary-accent-color);
+    color: var(--chat-bubble-user-text);
+    box-shadow: var(--shadow-sm);
+}
+
+button.primary:hover,
+button#send-btn:hover,
+button#save-model-btn:hover {
+    background-color: var(--primary-accent-color-dark);
+    box-shadow: var(--shadow-md);
+}
+
+/* მეორადი/ნაგულისხმევი ღილაკი (მაგ., ჩატის გასუფთავება, გაუქმება) */
+button.secondary,
+button#clear-chat-btn,
+button#cancel-edit-btn {
+    background-color: var(--tertiary-bg-color);
+    color: var(--text-color-secondary);
+}
+
+button.secondary:hover,
+button#clear-chat-btn:hover,
+button#cancel-edit-btn:hover {
+    background-color: var(--border-color);
+}
+
+/* დამანგრეველი ღილაკი (მაგ., წაშლა) */
+button.destructive {
+    background-color: var(--destructive-color);
+    color: var(--chat-bubble-user-text);
+    box-shadow: var(--shadow-sm);
+}
+
+button.destructive:hover {
+    background-color: var(--destructive-color-dark);
+    box-shadow: var(--shadow-md);
+}
+
+/* Helper classes */
+.hidden {
+    display: none !important;
+}
+
+.text-sm {
+    font-size: 0.875em;
+}
+
+.text-muted {
+    color: var(--text-color-secondary);
+}
+
+/* Options Page Specifics */
+#add-model-form {
+    background-color: var(--tertiary-bg-color);
+    padding: 16px;
+    border-radius: 8px;
+    margin-bottom: 20px;
+    border: 1px solid var(--border-color-soft);
+}
+
+#models-list .model-item,
+#prompts-list .model-item,
+#tts-models-list .model-item {
+    background-color: var(--secondary-bg-color);
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border-color-soft);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    transition: all 0.2s ease;
+}
+
+#models-list .model-item:hover,
+#prompts-list .model-item:hover,
+#tts-models-list .model-item:hover {
+    border-color: var(--primary-accent-color);
+    box-shadow: var(--shadow-md);
+    transform: translateY(-2px);
+}
+
+#models-list .model-item-details,
+#prompts-list .model-item-details,
+#tts-models-list .model-item-details {
+    flex-grow: 1;
+}
+
+#models-list .model-item-label,
+#prompts-list .model-item-label,
+#tts-models-list .model-item-label {
+    font-weight: 600;
+    color: var(--text-color);
+}
+
+#models-list .model-item-actions button,
+#prompts-list .model-item-actions button,
+#tts-models-list .model-item-actions button {
+    margin-left: 8px;
+    padding: 6px 10px;
+    font-size: 0.9em;
+    background-color: var(--tertiary-bg-color);
+    color: var(--text-color);
+    border: 1px solid var(--border-color);
+}
+
+#models-list .model-item-actions button:hover,
+#prompts-list .model-item-actions button:hover,
+#tts-models-list .model-item-actions button:hover {
+    background-color: var(--border-color);
+    border-color: var(--primary-accent-color);
+}
+
+/* Delete buttons for all lists */
+#models-list .model-item-actions .delete-model-btn,
+#prompts-list .model-item-actions .delete-prompt-btn,
+#tts-models-list .model-item-actions .delete-tts-model-btn {
+    background-color: var(--destructive-color);
+    color: white;
+    border-color: var(--destructive-color);
+}
+
+#models-list .model-item-actions .delete-model-btn:hover,
+#prompts-list .model-item-actions .delete-prompt-btn:hover,
+#tts-models-list .model-item-actions .delete-tts-model-btn:hover {
+    background-color: var(--destructive-color-dark);
+    border-color: var(--destructive-color-dark);
+}
+
+/* Popup & Side Panel Chat Interface */
+.popup-header #model-selector,
+.side-panel-header #model-selector {
+    flex: 1;
+    min-width: 150px;
+    margin-right: 12px;
+}
+
+.popup-header #settings-link,
+.side-panel-header #settings-link {
+    font-size: 1.6em;
+    /* Slightly larger icon */
+    text-decoration: none;
+    color: var(--icon-color);
+    padding: 0 8px;
+    transition: color 0.2s ease-in-out;
+}
+
+.popup-header #settings-link:hover,
+.side-panel-header #settings-link:hover {
+    color: var(--primary-accent-color);
+}
+
+/* New styles for header actions container and icon buttons */
+.side-panel-header .header-actions {
+    /* margin-left: auto; removed to center */
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    /* Consistent spacing between icons */
+    justify-content: center;
+    flex-wrap: wrap;
+}
+
+.icon-btn {
+    width: 36px;
+    /* Uniform size */
+    height: 36px;
+    /* Uniform size */
+    padding: 0;
+    font-size: 1.2em;
+    background: none;
+    border: none;
+    cursor: pointer;
+    border-radius: 50%;
+    /* Perfectly circular */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--icon-color);
+    transition: all 0.2s ease;
+    margin: 0 2px;
+    /* Add small margin for spacing */
+}
+
+.icon-btn:hover {
+    background-color: var(--icon-hover-bg);
+    color: var(--icon-hover-color);
+}
+
+.icon-btn:active {
+    background-color: var(--icon-active-bg);
+    transform: scale(0.95);
+}
+
+#chat-area {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    /* Increased spacing between messages */
+    scroll-behavior: smooth;
+    /* Smooth scrolling */
+    margin-bottom: 12px;
+    background-color: var(--primary-bg-color);
+    border-radius: 8px;
+}
+
+.chat-message {
+    position: relative;
+    max-width: 85%;
+    padding: 16px 20px;
+    border-radius: var(--radius-lg);
+    animation: messageAppear var(--duration-medium) var(--ease-out) forwards;
+    box-shadow: var(--shadow-md);
+    word-break: break-word;
+    line-height: var(--lh-normal);
+    margin-bottom: 16px;
+    transition: transform var(--duration-fast) var(--ease-standard),
+        box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.chat-message:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-lg);
+}
+
+@keyframes messageAppear {
+    0% {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+
+    100% {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.user-message {
+    align-self: flex-end;
+    background-color: var(--color-primary);
+    color: var(--color-primary-contrast);
+    border-bottom-right-radius: var(--radius-sm);
+    font-size: var(--message-font-size);
+}
+
+.assistant-message {
+    align-self: flex-start;
+    background-color: var(--color-surface);
+    color: var(--color-text);
+    border-bottom-left-radius: var(--radius-sm);
+    font-size: var(--message-font-size);
+    border: 1px solid var(--color-border);
+}
+
+.assistant-message h1,
+.assistant-message h2,
+.assistant-message h3,
+.assistant-message h4,
+.assistant-message h5,
+.assistant-message h6 {
+    margin: 20px 0 12px 0;
+    font-weight: 600;
+    font-family: var(--font-heading);
+    line-height: var(--lh-tight);
+    color: var(--color-text);
+}
+
+.assistant-message h1 {
+    font-size: 1.8em;
+    margin-top: 24px;
+}
+
+.assistant-message h2 {
+    font-size: 1.5em;
+    margin-top: 20px;
+}
+
+.assistant-message h3 {
+    font-size: 1.3em;
+    margin-top: 18px;
+}
+
+.assistant-message h4 {
+    font-size: 1.2em;
+}
+
+.assistant-message h5 {
+    font-size: 1.1em;
+}
+
+.assistant-message h6 {
+    font-size: 1.05em;
+}
+
+.assistant-message p {
+    margin-bottom: 14px;
+    line-height: 1.7;
+}
+
+.assistant-message ul,
+.assistant-message ol {
+    margin: 16px 0;
+    padding-left: 28px;
+}
+
+.assistant-message li {
+    margin-bottom: 8px;
+    line-height: 1.6;
+}
+
+.assistant-message blockquote {
+    border-left: 3px solid var(--border-color);
+    padding: 8px 16px;
+    margin: 12px 0;
+    background-color: var(--secondary-bg-color);
+    border-radius: 0 8px 8px 0;
+}
+
+.assistant-message pre {
+    background-color: var(--secondary-bg-color);
+    padding: 16px 20px;
+    margin: 16px 0;
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
+    position: relative;
+    white-space: pre-wrap;
+    /* Wrap lines of code */
+    word-break: break-word;
+    /* Break long words/tokens */
+    font-size: 0.9em;
+    line-height: 1.5;
+    overflow-x: auto;
+}
+
+.assistant-message pre::before {
+    content: attr(data-language);
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    font-size: 0.75em;
+    color: var(--text-color-secondary);
+    opacity: 0.7;
+    text-transform: uppercase;
+    background: var(--secondary-bg-color);
+    padding: 2px 6px;
+    border-radius: 4px;
+}
+
+.assistant-message code {
+    font-family: 'Menlo', 'Monaco', 'Courier New', monospace;
+    background-color: var(--secondary-bg-color);
+    padding: 3px 8px;
+    margin: 0 3px;
+    border-radius: 6px;
+    font-size: 0.9em;
+    color: var(--secondary-accent-color);
+    border: 1px solid var(--border-color-soft);
+}
+
+.assistant-message pre code {
+    background-color: transparent;
+    padding: 0;
+    margin: 0;
+    border: none;
+    display: block;
+    color: var(--text-color);
+    overflow-x: auto;
+    line-height: 1.6;
+}
+
+.assistant-message hr {
+    border: 0;
+    height: 1px;
+    background-color: var(--border-color);
+    margin: 16px 0;
+}
+
+.assistant-message a {
+    color: var(--link-color);
+    text-decoration: none;
+    border-bottom: 1px solid var(--link-color);
+}
+
+.assistant-message a:hover {
+    color: var(--link-color-hover);
+    border-bottom-color: var(--link-color-hover);
+}
+
+/* შეტყობინების ქმედებები */
+.message-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-color-soft);
+    opacity: 0.7;
+    transition: opacity 0.2s ease;
+}
+
+.message:hover .message-actions {
+    opacity: 1;
+}
+
+/* Pin Button Styles */
+.model-pin-btn {
+    background-color: transparent !important;
+    /* Force transparent background */
+    border: none !important;
+    box-shadow: none !important;
+    padding: 6px;
+    cursor: pointer;
+    color: var(--text-color-secondary);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    /* Hidden by default */
+    transition: all 0.2s ease;
+    margin-left: 4px;
+}
+
+/* Ensure visibility on hover or active */
+.model-option:hover .model-pin-btn,
+.model-pin-btn.active,
+.model-pin-btn:focus {
+    opacity: 1 !important;
+}
+
+.model-pin-btn:hover {
+    background-color: var(--bg-color-hover) !important;
+    /* Only show background on hover */
+    color: var(--primary-color);
+    transform: scale(1.1);
+}
+
+.model-pin-btn.active {
+    color: var(--primary-color);
+    opacity: 1 !important;
+}
+
+.model-pin-btn.active svg {
+    fill: var(--primary-color);
+}
+
+.action-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--text-color-secondary);
+    padding: 8px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s ease;
+    min-width: 32px;
+    min-height: 32px;
+    font-size: 0.9em;
+}
+
+.dark-theme .action-btn {
+    color: #ccc;
+}
+
+.action-btn:hover {
+    background-color: var(--tertiary-bg-color);
+    color: var(--text-color);
+    transform: scale(1.05);
+    box-shadow: var(--shadow-sm);
+}
+
+.action-btn:active {
+    transform: scale(0.95);
+}
+
+/* Specific styling for action buttons in user messages */
+.user-message .action-btn {
+    color: white;
+}
+
+.user-message .action-btn:hover {
+    background-color: rgba(255, 255, 255, 0.2);
+    color: white;
+}
+
+/* Copy button success state */
+.copy-btn.success {
+    color: var(--success-color) !important;
+}
+
+.dark-theme .copy-btn.success {
+    color: var(--success-color) !important;
+}
+
+/* დატვირთვის ინდიკატორი */
+#loading-indicator {
+    display: flex;
+    gap: 5px;
+    justify-content: center;
+    align-items: center;
+    margin: 12px 0;
+}
+
+#loading-indicator span {
+    width: 8px;
+    height: 8px;
+    background-color: var(--primary-accent-color);
+    border-radius: 50%;
+    display: inline-block;
+    animation: blink 1.4s infinite ease-in-out both;
+}
+
+#loading-indicator span:nth-child(1) {
+    animation-delay: 0s;
+}
+
+#loading-indicator span:nth-child(2) {
+    animation-delay: 0.2s;
+}
+
+#loading-indicator span:nth-child(3) {
+    animation-delay: 0.4s;
+}
+
+@keyframes blink {
+
+    0%,
+    80%,
+    100% {
+        transform: scale(0.6);
+        opacity: 0.3;
+    }
+
+    40% {
+        transform: scale(1);
+        opacity: 1;
+    }
+}
+
+/* შეყვანის არე */
+#input-area {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    border-top: 1px solid var(--glass-border);
+    background: var(--glass-bg);
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.03);
+    position: relative;
+    z-index: var(--z-sticky);
+}
+
+#input-area-main {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    width: 100%;
+}
+
+#user-input {
+    flex: 1;
+    padding: 12px 20px;
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    box-shadow: var(--shadow-sm);
+    font-size: var(--fs-3);
+    font-family: var(--font-sans);
+    border-radius: var(--radius-lg);
+    min-height: 44px;
+    resize: none;
+    max-height: 200px;
+    overflow-y: auto;
+    line-height: var(--lh-normal);
+    color: var(--color-text);
+    transition: all var(--duration-fast) var(--ease-standard);
+}
+
+#user-input:focus {
+    border-color: var(--color-primary);
+    background-color: var(--color-bg);
+    box-shadow: 0 0 0 3px hsla(var(--color-primary), 0.15), var(--shadow-md);
+    outline: none;
+}
+
+#send-btn,
+#stop-generation-btn {
+    width: 40px;
+    /* Fixed size */
+    height: 40px;
+    /* Fixed size */
+    border-radius: 50%;
+    /* Perfectly circular */
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.1em;
+    background-color: var(--primary-accent-color);
+    color: var(--chat-bubble-user-text);
+    transition: all 0.2s ease;
+    cursor: pointer;
+    margin: 0;
+    /* Remove any margin */
+}
+
+/* Preserve red styling for stop button to avoid regressions */
+#stop-generation-btn {
+    background-color: var(--destructive-color);
+}
+
+#send-btn:hover,
+#stop-generation-btn:hover {
+    background-color: var(--primary-accent-color-dark);
+    transform: scale(1.05);
+}
+
+/* Stop button hover uses destructive tone */
+#stop-generation-btn:hover {
+    background-color: var(--destructive-color-dark);
+}
+
+#send-btn:active,
+#stop-generation-btn:active {
+    transform: scale(0.95);
+}
+
+
+/* მოდელების სია - პარამეტრების გვერდზე */
+#models-list {
+    margin: 20px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+#models-list .model-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 16px;
+    background-color: var(--secondary-bg-color);
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
+    transition: all 0.2s ease;
+    box-shadow: var(--shadow-sm);
+}
+
+#models-list .model-item:hover {
+    border-color: var(--primary-accent-color);
+    box-shadow: var(--shadow-md);
+    transform: translateY(-2px);
+}
+
+#models-list .model-item-details {
+    flex: 1;
+}
+
+#models-list .model-item-label {
+    font-weight: 600;
+    margin-bottom: 4px;
+    color: var(--text-color);
+    font-size: 1.05em;
+}
+
+#models-list .model-item-actions {
+    display: flex;
+    gap: 8px;
+}
+
+#models-list .model-item-actions button {
+    padding: 6px 12px;
+    font-size: 0.9em;
+    background-color: var(--tertiary-bg-color);
+    color: var(--text-color);
+    border: 1px solid var(--border-color);
+}
+
+#models-list .model-item-actions button:hover {
+    background-color: var(--border-color);
+    border-color: var(--primary-accent-color);
+}
+
+#models-list .model-item-actions .delete-model-btn {
+    background-color: var(--destructive-color);
+    color: white;
+    border-color: var(--destructive-color);
+}
+
+#models-list .model-item-actions .delete-model-btn:hover {
+    background-color: var(--destructive-color-dark);
+    border-color: var(--destructive-color-dark);
+}
+
+/* მოდელის ფორმა */
+#add-edit-model-form {
+    background-color: var(--secondary-bg-color);
+    padding: 20px;
+    border-radius: 12px;
+    margin: 20px 0;
+    border: 1px solid var(--border-color);
+    box-shadow: var(--shadow-md);
+}
+
+#form-title {
+    margin-bottom: 20px;
+    color: var(--text-color);
+    font-size: 1.2em;
+    font-weight: 600;
+}
+
+#model-form {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    max-width: 900px;
+    /* Limit width for better readability */
+    margin: 0 auto;
+    /* Center the form */
+}
+
+#model-form div {
+    margin-bottom: 16px;
+}
+
+#model-form div:nth-child(6),
+#model-form div:nth-child(7),
+#model-form div:nth-child(8) {
+    grid-column: span 2;
+}
+
+/* მედია კითხვები მობილური მოწყობილობებისთვის */
+@media (max-width: 768px) {
+    #model-form {
+        grid-template-columns: 1fr;
+    }
+
+    #model-form div:nth-child(6),
+    #model-form div:nth-child(7),
+    #model-form div:nth-child(8) {
+        grid-column: auto;
+    }
+}
+
+@media (max-width: 480px) {
+    .popup-container {
+        width: 100%;
+        border-radius: 0;
+    }
+
+    body {
+        font-size: 13px;
+    }
+
+    button,
+    .button {
+        padding: 8px 14px;
+    }
+
+    #input-area #user-input {
+        padding: 10px 14px;
+    }
+
+    #input-area #send-btn {
+        width: 40px;
+        height: 40px;
+    }
+}
+
+
+/* Page Content Toggle Switch */
+.page-content-toggle-container {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 16px;
+    background-color: var(--secondary-bg-color);
+    border-bottom: 1px solid var(--border-color-soft);
+    margin-bottom: 0;
+    /* Remove margin */
+}
+
+.page-content-toggle-container label[for="shape-with-page-content-toggle"] {
+    font-size: 0.9em;
+    color: var(--text-color);
+    margin-right: 10px;
+    /* Space between label and switch */
+    cursor: pointer;
+}
+
+/* The switch - a box around the slider */
+.switch {
+    position: relative;
+    display: inline-block;
+    width: 46px;
+    /* More balanced width */
+    height: 24px;
+}
+
+/* Hide default HTML checkbox */
+.switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+/* The slider */
+.slider {
+    position: absolute;
+    cursor: pointer;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: var(--switch-bg-color);
+    -webkit-transition: .4s;
+    transition: .4s;
+}
+
+.slider:before {
+    position: absolute;
+    content: "";
+    height: 18px;
+    width: 18px;
+    /* Square shape */
+    left: 3px;
+    bottom: 3px;
+    background-color: var(--switch-slider-color);
+    transition: .3s;
+}
+
+input:checked+.slider {
+    background-color: var(--switch-checked-bg-color);
+}
+
+input:focus+.slider {
+    box-shadow: 0 0 1px var(--switch-checked-bg-color);
+}
+
+input:checked+.slider:before {
+    transform: translateX(22px);
+    /* Match slider width */
+}
+
+/* Rounded sliders */
+.slider.round {
+    border-radius: 24px;
+    /* Adjusted for new height */
+}
+
+.slider.round:before {
+    border-radius: 50%;
+}
+
+/* Input Area Enhancements */
+.input-area {
+    display: flex;
+    align-items: center;
+    /* Vertically align items */
+    padding: 10px;
+    border-top: 1px solid var(--border-color);
+    background-color: var(--secondary-bg-color);
+}
+
+#chat-input {
+    flex-grow: 1;
+    padding: 10px;
+    border: 1px solid var(--border-color-input);
+    border-radius: 6px;
+    font-size: 1rem;
+    line-height: 1.4;
+    resize: none;
+    /* Disable manual resize, use auto-resize */
+    margin-right: 8px;
+    /* Space between textarea and send button */
+    background-color: var(--secondary-bg-color);
+    color: var(--text-color);
+}
+
+#send-button,
+#attach-page-content-button {
+    background-color: var(--primary-accent-color);
+    color: white;
+    border: none;
+    padding: 10px 15px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 1rem;
+    transition: background-color 0.2s ease;
+}
+
+#send-button:hover,
+#attach-page-content-button:hover {
+    background-color: var(--primary-accent-color-dark);
+}
+
+#attach-page-content-button {
+    padding: 10px;
+    /* Adjust padding for a more compact look if it only contains an icon */
+    margin-right: 8px;
+    /* Space between attach button and textarea */
+    background-color: transparent;
+    color: var(--icon-color);
+    font-size: 1.5rem;
+    /* Adjust if the icon is text or an SVG */
+    border: 1px solid var(--border-color);
+}
+
+#attach-page-content-button.active {
+    background-color: var(--primary-accent-color);
+    color: var(--chat-bubble-user-text);
+    border: 1px solid var(--primary-accent-color);
+}
+
+#attach-page-content-button:hover {
+    background-color: var(--icon-hover-bg);
+    color: var(--icon-hover-color);
+}
+
+/* Ensure full height for options page content */
+.options-container {
+    padding: 16px;
+}
+
+/* Add a bit more spacing for form groups in options */
+.options-container form div {
+    margin-bottom: 1rem;
+}
+
+/* Specific to clear chat button if it's not primary/secondary already */
+#clear-chat-btn {
+    background-color: var(--tertiary-bg-color);
+    color: var(--text-color-secondary);
+    border: 1px solid var(--border-color);
+}
+
+#clear-chat-btn:hover {
+    background-color: var(--border-color);
+    border-color: var(--text-color-secondary);
+}
+
+/* Responsive considerations for smaller viewports if necessary */
+@media (max-width: 360px) {
+    .popup-container {
+        width: 100%;
+        max-height: 100%;
+        border-radius: 0;
+    }
+
+    body {
+        font-size: 13px;
+    }
+
+    button,
+    .button {
+        padding: 8px 12px;
+    }
+
+    #input-area textarea {
+        padding: 8px 12px;
+        min-height: 36px;
+    }
+
+    #input-area button#send-btn {
+        width: 36px;
+        height: 36px;
+    }
+}
+
+/* კლასები ოფციების ფორმისთვის */
+.header-icon {
+    margin-right: 8px;
+    vertical-align: middle;
+}
+
+.section-title {
+    margin: 24px 0 16px;
+    border-bottom: 1px solid var(--border-color);
+    padding-bottom: 8px;
+}
+
+.section-title h2 {
+    font-size: 1.2em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-color);
+}
+
+.checkbox-wrapper {
+    margin-bottom: 16px;
+}
+
+.checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+}
+
+.checkbox-label input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    cursor: pointer;
+    accent-color: var(--primary-accent-color);
+}
+
+.checkbox-text {
+    font-weight: 400;
+}
+
+.form-actions {
+    display: flex;
+    gap: 12px;
+    margin-top: 24px;
+    justify-content: flex-end;
+    /* Align to right */
+}
+
+/* სისტემური შეტყობინება */
+.system-message {
+    background-color: transparent;
+    color: var(--text-color-secondary);
+    align-self: center;
+    font-size: 0.85em;
+    text-align: center;
+    padding: 2px 10px;
+    /* Reduced padding */
+    border-radius: 16px;
+    /* Pill shape */
+    box-shadow: none;
+    border: 1px dashed var(--border-color);
+    margin: 4px 0;
+    /* Reduced margin */
+    display: inline-flex;
+    /* Use inline-flex to only take up content width */
+    align-items: center;
+    gap: 8px;
+}
+
+.system-message .message-content {
+    padding: 0;
+    margin: 0;
+}
+
+.system-message .message-actions {
+    margin: 0;
+    padding: 0;
+    border: none;
+    opacity: 0.6;
+    display: flex;
+    align-items: center;
+}
+
+.system-message .action-btn {
+    padding: 2px;
+}
+
+.system-message a {
+    color: var(--primary-accent-color);
+    text-decoration: none;
+    font-weight: 500;
+    transition: all 0.2s ease;
+}
+
+.system-message a:hover {
+    color: var(--primary-accent-color-dark);
+    text-decoration: underline;
+}
+
+/* კოპირების ფუნქცია */
+.copy-dropdown-container {
+    position: relative;
+}
+
+.copy-options {
+    display: none;
+    position: absolute;
+    top: 100%;
+    right: 0;
+    background-color: var(--secondary-bg-color);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: var(--shadow-md);
+    z-index: 10;
+    width: max-content;
+    margin-top: 4px;
+    overflow: hidden;
+}
+
+.copy-options.show {
+    display: block;
+    animation: fadeIn 0.2s ease-in-out;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.copy-options button {
+    display: block;
+    width: 100%;
+    padding: 10px 16px;
+    text-align: left;
+    background: none;
+    border: none;
+    color: var(--text-color);
+    font-size: 0.9em;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.copy-options button:hover {
+    background-color: var(--tertiary-bg-color);
+}
+
+/* დარქ თემის ტოგლი */
+#theme-toggle-btn.dark-active svg {
+    fill: currentColor;
+}
+
+
+/* History Page Specific Styles */
+.history-controls {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 15px;
+    align-items: center;
+}
+
+.history-controls input[type="text"] {
+    flex-grow: 1;
+    margin-bottom: 0;
+    /* Override default margin */
+}
+
+.history-layout {
+    display: flex;
+    flex: 1;
+    /* Take remaining height */
+    gap: 20px;
+    overflow: hidden;
+    /* Hide scrollbars on the flex container */
+}
+
+.history-panel {
+    flex: 0 0 300px;
+    /* Fixed width for history list */
+    background-color: var(--secondary-bg-color);
+    border-radius: 8px;
+    padding: 15px;
+    overflow-y: auto;
+    /* Scroll for chat list */
+    border: 1px solid var(--border-color);
+    box-shadow: var(--shadow-sm);
+}
+
+.chat-panel {
+    flex: 1;
+    /* Take remaining space */
+    background-color: var(--secondary-bg-color);
+    border-radius: 8px;
+    padding: 15px;
+    overflow-y: auto;
+    /* Scroll for chat content */
+    border: 1px solid var(--border-color);
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+
+.chat-panel h2 {
+    margin-top: 0;
+    margin-bottom: 15px;
+    color: var(--text-color);
+}
+
+.chat-item {
+    padding: 12px;
+    border-bottom: 1px solid var(--border-color-soft);
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.chat-item:last-child {
+    border-bottom: none;
+}
+
+.chat-item:hover {
+    background-color: var(--tertiary-bg-color);
+}
+
+.chat-item.selected {
+    background-color: var(--primary-accent-color-light);
+    border-left: 4px solid var(--primary-accent-color);
+    padding-left: 8px;
+    /* Adjust padding due to border */
+}
+
+.dark-theme .chat-item.selected {
+    background-color: rgba(128, 82, 200, 0.2);
+}
+
+.chat-item.pinned {
+    background-color: var(--tertiary-bg-color);
+    border-left: 4px solid var(--warning-color);
+}
+
+.dark-theme .chat-item.pinned {
+    background-color: #2D3748;
+    /* A slightly different shade for pinned items in dark mode */
+}
+
+.chat-item-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 5px;
+}
+
+.chat-item-header h3 {
+    font-size: 1.05em;
+    /* Slightly smaller */
+    font-weight: 500;
+    /* Less bold */
+    color: var(--text-color);
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-grow: 1;
+    /* Allow title to take available space */
+}
+
+.chat-item p {
+    font-size: 0.8em;
+    /* Smaller timestamp */
+    color: var(--text-color-secondary);
+    margin: 0;
+}
+
+.chat-item-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    /* Space between buttons */
+    opacity: 0;
+    /* Hidden by default */
+    transition: opacity 0.2s ease-in-out;
+}
+
+.chat-item:hover .chat-item-actions {
+    opacity: 1;
+    /* Show on hover */
+}
+
+.chat-item-actions button {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 1.1em;
+    /* Larger icons */
+    color: var(--icon-color);
+    padding: 4px;
+    border-radius: 50%;
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.chat-item-actions button:hover {
+    background-color: var(--icon-hover-bg);
+    color: var(--icon-hover-color);
+}
+
+.chat-item-actions button.danger:hover {
+    background-color: var(--destructive-color);
+    color: white;
+}
+
+.copy-message-btn {
+    background-color: var(--tertiary-bg-color);
+    color: var(--text-color-secondary);
+    border: 1px solid var(--border-color);
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.8em;
+    margin-top: 5px;
+    transition: all 0.2s ease;
+}
+
+
+.copy-message-btn:hover {
+    background-color: var(--border-color);
+}
+
+/* Responsive adjustments for history page */
+@media (max-width: 768px) {
+    .history-layout {
+        flex-direction: column;
+    }
+
+    .history-panel {
+        flex: none;
+        width: auto;
+        max-height: 300px;
+        /* Limit height on smaller screens */
+    }
+}
+
+@media (max-width: 480px) {
+    .history-controls {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .history-controls input[type="text"] {
+        width: 100%;
+    }
+}
+
+/* Existing styles below this line */
+
+/* Header styling */
+header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 15px;
+    background: #fff;
+    border-bottom: 1px solid #e0e0e0;
+    z-index: 10;
+}
+
+.dark-theme header {
+    background: #2a2a2a;
+    border-bottom: 1px solid #333;
+}
+
+.side-panel-header,
+.history-header {
+    padding: 10px 15px;
+    background: linear-gradient(135deg, #8052c8, #5a30a3);
+    color: white;
+    border-bottom: none;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+}
+
+.dark-theme .history-header {
+    background: linear-gradient(135deg, #5a30a3, #341b72);
+}
+
+.dark-theme .side-panel-header {
+    background: linear-gradient(135deg, #5a30a3, #341b72);
+}
+
+.header-actions {
+    display: flex;
+    gap: 10px;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/* Options page specific styles */
+.options-container {
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 20px;
+}
+
+.options-title {
+    margin-bottom: 20px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #e0e0e0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.dark-theme .options-title {
+    border-bottom-color: #333;
+}
+
+.models-container {
+    margin-bottom: 20px;
+}
+
+.model-card {
+    background-color: #fff;
+    border-radius: 8px;
+    padding: 15px;
+    margin-bottom: 15px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    position: relative;
+}
+
+.dark-theme .model-card {
+    background-color: #2a2a2a;
+    box-shadow: 0 1px 3px rgba(255, 255, 255, 0.1);
+}
+
+.model-actions {
+    position: absolute;
+    top: 15px;
+    right: 15px;
+    display: flex;
+    gap: 8px;
+}
+
+.model-header {
+    margin-bottom: 12px;
+    padding-right: 80px;
+    /* Make room for action buttons */
+}
+
+.model-label {
+    font-size: 1.2em;
+    font-weight: 600;
+    margin-bottom: 4px;
+    color: #333;
+}
+
+.dark-theme .model-label {
+    color: #e6e6e6;
+}
+
+.model-form {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 15px;
+}
+
+@media (max-width: 700px) {
+    .model-form {
+        grid-template-columns: 1fr;
+    }
+}
+
+.form-group {
+    margin-bottom: 12px;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 5px;
+    font-weight: 500;
+}
+
+.form-group input,
+.form-group textarea {
+    width: 100%;
+    padding: 10px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    font-size: 14px;
+    box-sizing: border-box;
+    background-color: #fff;
+    color: #333;
+}
+
+.dark-theme .form-group input,
+.dark-theme .form-group textarea {
+    background-color: #333;
+    border-color: #444;
+    color: #e6e6e6;
+}
+
+.form-group input:focus,
+.form-group textarea:focus {
+    border-color: #8052c8;
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(128, 82, 200, 0.2);
+}
+
+.form-group textarea {
+    min-height: 80px;
+    resize: vertical;
+}
+
+.checkbox-group {
+    display: flex;
+    align-items: center;
+    margin-bottom: 12px;
+}
+
+.checkbox-group input[type="checkbox"] {
+    margin-right: 8px;
+    width: auto;
+}
+
+.button-container {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 15px;
+}
+
+.btn {
+    padding: 10px 15px;
+    border-radius: 4px;
+    border: none;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+
+.btn-primary {
+    background-color: #8052c8;
+    color: white;
+}
+
+.btn-primary:hover {
+    background-color: #6a3dad;
+}
+
+.btn-secondary {
+    background-color: #f0f0f0;
+    color: #333;
+}
+
+.dark-theme .btn-secondary {
+    background-color: #444;
+    color: #e6e6e6;
+}
+
+.btn-secondary:hover {
+    background-color: #e0e0e0;
+}
+
+.dark-theme .btn-secondary:hover {
+    background-color: #555;
+}
+
+.btn-danger {
+    background-color: #e53935;
+    color: white;
+}
+
+.btn-danger:hover {
+    background-color: #d32f2f;
+}
+
+/* Prompt Manager Buttons */
+.prompt-buttons-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+    /* Space between buttons and textarea */
+    padding: 0 16px;
+    /* Align with other content */
+    max-height: 105px;
+    /* Approx 3 rows of buttons */
+    overflow-y: auto;
+    /* Add scroll if more buttons are present */
+}
+
+.prompt-button {
+    padding: 6px 14px;
+    font-size: var(--fs-1);
+    font-weight: 500;
+    font-family: var(--font-heading);
+    background-color: var(--color-elev);
+    color: var(--color-text-muted);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-full);
+    cursor: pointer;
+    transition: all var(--duration-fast) var(--ease-standard);
+    white-space: nowrap;
+    box-shadow: var(--shadow-sm);
+}
+
+.prompt-button:hover {
+    background-color: var(--color-primary);
+    border-color: var(--color-primary);
+    color: var(--color-primary-contrast);
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-md);
+}
+
+
+
+/* Legacy Thinking Process Styles removed to prevent conflict with Enhanced Thinking UI below */
+
+/* Suggested Questions Styles */
+.follow-up-container {
+    margin-top: 24px;
+    padding: 20px;
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.follow-up-title {
+    font-size: var(--fs-2);
+    font-weight: 600;
+    font-family: var(--font-heading);
+    color: var(--color-text);
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.follow-up-questions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 10px;
+}
+
+.follow-up-question-btn {
+    padding: 12px 18px;
+    background-color: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    font-size: var(--fs-2);
+    font-family: var(--font-sans);
+    color: var(--color-primary);
+    transition: all var(--duration-fast) var(--ease-standard);
+    text-align: left;
+    display: block;
+    width: 100%;
+}
+
+.follow-up-question-btn:hover {
+    background-color: var(--color-primary);
+    color: var(--color-primary-contrast);
+    border-color: var(--color-primary);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+}
+
+/* Options: Password form — popup-like compact layout */
+#password-management-form {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    /* new, confirm, submit */
+    gap: 12px;
+    align-items: end;
+    /* align buttons with inputs */
+}
+
+/* When "current password" is required, keep it full-width on its own row */
+#password-management-form #current-password-container {
+    grid-column: 1 / -1;
+}
+
+/* Remove extra vertical gaps inside grid cells; grid gap controls spacing */
+#password-management-form .kc-field {
+    margin: 0;
+}
+
+/* Make password inputs feel like popup input (pill radius, height, padding) */
+#password-management-form .kc-input[type="password"] {
+    border-radius: 20px;
+    min-height: 42px;
+    padding: 10px 18px;
+}
+
+/* Place the actions in the 3rd column and make the primary match input height */
+#password-management-form .form-actions {
+    grid-column: 3;
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    margin: 0;
+    /* override generic spacing */
+}
+
+#password-management-form .form-actions .primary {
+    border-radius: 20px;
+    min-height: 42px;
+    padding: 0 16px;
+    /* compact pill */
+}
+
+/* Responsive: stack vertically on small screens */
+@media (max-width: 700px) {
+    #password-management-form {
+        grid-template-columns: 1fr;
+    }
+
+    #password-management-form .form-actions {
+        grid-column: 1;
+        justify-content: flex-end;
+    }
+}
+
+/* Password Modal (popup-like styling aligned with kc components) */
+.password-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background-color: rgba(0, 0, 0, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10000;
+    padding: 16px;
+}
+
+.password-modal {
+    background-color: var(--secondary-bg-color);
+    color: var(--text-color);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    box-shadow: var(--shadow-lg);
+    width: 100%;
+    max-width: 420px;
+    padding: 20px 16px;
+}
+
+.password-modal h3 {
+    margin: 0 0 12px 0;
+    font-size: 1.2em;
+    font-weight: 600;
+    text-align: center;
+    color: var(--text-color);
+}
+
+.password-modal .form-group {
+    margin-bottom: 12px;
+}
+
+.password-modal label {
+    display: block;
+    margin-bottom: 6px;
+    font-weight: 500;
+    color: var(--text-color-secondary);
+}
+
+.password-modal input[type="password"] {
+    width: 100%;
+    border: 1px solid var(--border-color-input);
+    background-color: var(--secondary-bg-color);
+    color: var(--text-color);
+    border-radius: 20px;
+    /* popup-like pill */
+    padding: 10px 18px;
+    /* popup-like padding */
+    min-height: 42px;
+    /* popup-like height */
+    font: inherit;
+    transition: border-color var(--transition-speed) var(--transition-timing),
+        box-shadow var(--transition-speed) var(--transition-timing);
+}
+
+.password-modal input[type="password"]:focus {
+    border-color: var(--primary-accent-color);
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.15);
+}
+
+/* Strength / Match helpers */
+.password-strength,
+.password-match {
+    margin-top: 6px;
+    font-size: 0.85em;
+    padding: 4px 8px;
+    border-radius: 12px;
+    text-align: center;
+    background: transparent;
+    color: var(--text-color-secondary);
+    border: 1px dashed var(--border-color);
+}
+
+.password-strength.weak {
+    background-color: var(--destructive-color);
+    color: #fff;
+    border: none;
+}
+
+.password-strength.medium {
+    background-color: var(--warning-color);
+    color: #fff;
+    border: none;
+}
+
+.password-strength.strong {
+    background-color: var(--success-color);
+    color: #fff;
+    border: none;
+}
+
+.password-match.match {
+    background-color: var(--success-color);
+    color: #fff;
+    border: none;
+}
+
+.password-match.no-match {
+    background-color: var(--destructive-color);
+    color: #fff;
+    border: none;
+}
+
+/* Modal actions */
+.modal-buttons {
+    display: flex;
+    gap: 12px;
+    justify-content: flex-end;
+    margin-top: 16px;
+}
+
+.modal-buttons .cancel-btn {
+    background-color: var(--tertiary-bg-color);
+    color: var(--text-color-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 20px;
+    /* popup-like pill */
+    padding: 0 16px;
+    min-height: 42px;
+}
+
+.modal-buttons .cancel-btn:hover {
+    background-color: var(--border-color);
+}
+
+.modal-buttons .submit-btn {
+    background-color: var(--primary-accent-color);
+    color: #fff;
+    border: none;
+    border-radius: 20px;
+    /* popup-like pill */
+    padding: 0 16px;
+    min-height: 42px;
+}
+
+.modal-buttons .submit-btn:hover:not(:disabled) {
+    background-color: var(--primary-accent-color-dark);
+}
+
+.modal-buttons .submit-btn:disabled {
+    background-color: var(--border-color);
+    color: var(--text-color-secondary);
+    cursor: not-allowed;
+}
+
+@media (max-width: 480px) {
+    .password-modal {
+        padding: 16px 12px;
+    }
+}
+
+/* Responsive design for message readability */
+@media (max-width: 768px) {
+    .chat-message {
+        max-width: 90%;
+        padding: 14px 18px;
+        margin-bottom: 10px;
+    }
+
+    .assistant-message h1 {
+        font-size: 1.6em;
+    }
+
+    .assistant-message h2 {
+        font-size: 1.4em;
+    }
+
+    .assistant-message h3 {
+        font-size: 1.2em;
+    }
+
+    .follow-up-questions {
+        grid-template-columns: 1fr;
+    }
+
+    .message-actions {
+        gap: 6px;
+    }
+
+    .action-btn {
+        width: 28px;
+        height: 28px;
+        min-width: 28px;
+        min-height: 28px;
+    }
+}
+
+@media (max-width: 480px) {
+    .chat-message {
+        max-width: 95%;
+        padding: 12px 14px;
+    }
+
+    .assistant-message {
+        font-size: calc(var(--message-font-size) * 0.9);
+    }
+
+    .follow-up-container {
+        padding: 12px;
+    }
+
+    .follow-up-question-btn {
+        padding: 8px 12px;
+        font-size: 0.85em;
+    }
+}
+
+/* Header icon toggles: show active state when hidden checkbox is checked */
+#web-search-toggle:checked+label.icon-btn,
+#web-scraping-toggle:checked+label.icon-btn,
+#shape-with-page-content-toggle:checked+label.icon-btn,
+#council-mode-toggle:checked+label.icon-btn,
+#debate-mode-toggle:checked+label.icon-btn {
+    background-color: rgba(var(--primary-accent-color-rgb), 0.15);
+    color: var(--primary-accent-color);
+    border: 2px solid var(--primary-accent-color);
+    box-shadow: 0 0 8px rgba(var(--primary-accent-color-rgb), 0.3);
+}
+
+/* Thinking UI refinements (compact, modern, accessible) */
+.thinking-container {
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--secondary-bg-color);
+}
+
+/* Compact, clickable header with clear affordances */
+.thinking-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background-color: var(--tertiary-bg-color);
+    cursor: pointer;
+    font-size: 0.95em;
+    font-weight: 600;
+    user-select: none;
+}
+
+.thinking-header:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+    border-radius: 8px;
+}
+
+.thinking-title {
+    color: var(--text-color);
+}
+
+/* Animated thinking dots (pause for reduced motion) */
+.thinking-dots {
+    display: inline-flex;
+    gap: 5px;
+    margin-left: auto;
+}
+
+.thinking-dots .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--primary-accent-color);
+    opacity: 0.65;
+    animation: kc-thinking-bounce 1.2s infinite ease-in-out;
+}
+
+.thinking-dots .dot:nth-child(2) {
+    animation-delay: 0.15s;
+}
+
+.thinking-dots .dot:nth-child(3) {
+    animation-delay: 0.3s;
+}
+
+@keyframes kc-thinking-bounce {
+
+    0%,
+    80%,
+    100% {
+        transform: scale(0.75);
+        opacity: 0.45;
+    }
+
+    40% {
+        transform: scale(1);
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .thinking-dots .dot {
+        animation: none;
+    }
+}
+
+/* Smooth expand/collapse; already supported by classes from JS */
+.thinking-content {
+    max-height: 0;
+    overflow: hidden;
+    padding: 0 12px;
+    transition: max-height 0.3s var(--transition-timing), padding 0.3s var(--transition-timing);
+    background-color: var(--secondary-bg-color);
+    color: var(--text-color-secondary);
+}
+
+/* Rotate chevron when expanded (class is toggled in JS) */
+.thinking-toggle svg {
+    transition: transform 0.2s var(--transition-timing);
+}
+
+.thinking-toggle.expanded svg {
+    transform: rotate(180deg);
+}
+
+/* Thinking content: make expanded panel scrollable to prevent tall blocks from pushing UI */
+.thinking-container.expanded .thinking-content {
+    max-height: 320px;
+    /* cap height for long thinking content */
+    overflow-y: auto;
+    /* enable vertical scroll */
+    overscroll-behavior: contain;
+    /* avoid scroll chaining into the page/panel */
+    -webkit-overflow-scrolling: touch;
+}
+
+/* Subtle, unobtrusive scrollbar */
+.thinking-content::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+.thinking-content::-webkit-scrollbar-thumb {
+    background: var(--border-color);
+    border-radius: 8px;
+}
+
+.thinking-content:hover::-webkit-scrollbar-thumb {
+    background: var(--accent-color);
+}
+
+/* Enhanced Thinking Display - Confidence Scores */
+.thinking-confidence {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.85em;
+    padding: 3px 10px;
+    border-radius: 12px;
+    margin-left: 8px;
+    font-weight: 600;
+    gap: 4px;
+}
+
+.confidence-high {
+    background: var(--success-color);
+    color: white;
+}
+
+.confidence-medium {
+    background: var(--warning-color);
+    color: white;
+}
+
+.confidence-low {
+    background: var(--border-color);
+    color: var(--text-color-secondary);
+}
+
+body.dark-theme .confidence-low {
+    background: var(--tertiary-bg-color);
+    color: var(--text-color-muted);
+}
+
+/* Enhanced Thinking styles removed - now using plain text display only */
+
+/* Expandable subsection styling */
+.thinking-subsection {
+    margin: 8px 0;
+}
+
+.thinking-subsection-header {
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    padding: 6px 10px;
+    background: var(--tertiary-bg-color);
+    border-radius: 6px;
+    font-weight: 500;
+    font-size: 0.92em;
+    color: var(--text-color);
+    transition: all 0.2s ease;
+    user-select: none;
+}
+
+.thinking-subsection-header:hover {
+    background: var(--border-color);
+}
+
+.thinking-subsection-arrow {
+    margin-right: 6px;
+    transition: transform 0.2s ease;
+    font-size: 0.8em;
+}
+
+.thinking-subsection.expanded .thinking-subsection-arrow {
+    transform: rotate(90deg);
+}
+
+.thinking-subsection-content {
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height 0.3s ease, padding 0.3s ease;
+    padding: 0 10px;
+}
+
+.thinking-subsection.expanded .thinking-subsection-content {
+    max-height: 500px;
+    padding: 10px;
+}
+
+/* Microphone Button */
+#mic-btn {
+    color: var(--text-muted);
+    transition: all 0.2s ease;
+}
+
+#mic-btn:hover {
+    color: var(--text-color);
+    background-color: var(--hover-bg-color);
+}
+
+#mic-btn.recording {
+    color: #ef4444;
+    /* Red color for recording */
+    background-color: rgba(239, 68, 68, 0.1);
+}
+
+.animate-pulse {
+    animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes pulse {
+
+    0%,
+    100% {
+        opacity: 1;
+    }
+
+    50% {
+        opacity: .5;
+    }
+}
+
+/* STT Controls */
+.stt-controls {
+    display: flex;
+    align-items: center;
+}
+
+#cancel-mic-btn {
+    color: var(--text-muted);
+    transition: all 0.2s ease;
+}
+
+#cancel-mic-btn:hover {
+    color: #ef4444;
+    /* Red for cancel action */
+    background-color: rgba(239, 68, 68, 0.1);
+}
+
+#cancel-mic-btn.hidden {
+    display: none;
+}
+
+/* Listening State for Input */
+.kc-textarea.listening {
+    border-color: #ef4444;
+    background-color: rgba(239, 68, 68, 0.05);
+    transition: all 0.3s ease;
+}
+
+/* Pulse Animation for Mic Button during recording */
+#mic-btn.recording svg {
+    animation: pulse-ring 1.5s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+@keyframes pulse-ring {
+    0% {
+        transform: scale(0.8);
+        opacity: 1;
+    }
+
+    50% {
+        transform: scale(1.1);
+        opacity: 0.8;
+    }
+
+    100% {
+        transform: scale(0.8);
+        opacity: 1;
+    }
+}
+
+.duplicate-prompt-btn {
+    margin-right: 5px;
+}
+
+.history-item {
+    position: relative;
+    /* Ensure positioning context for delete button */
+}
+
+.history-delete-btn {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: none;
+    border: none;
+    color: var(--text-color-secondary);
+    font-size: 1.4em;
+    /* Slightly larger */
+    cursor: pointer;
+    padding: 5px;
+    opacity: 1;
+    /* Always visible for now */
+    z-index: 10;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    width: 24px;
+    height: 24px;
+}
+
+.history-delete-btn:hover {
+    color: var(--error-color, #ff4d4f);
+    background-color: rgba(255, 77, 79, 0.1);
+    /* Add background on hover */
+}
+
+/* --- Council Configuration Styles --- */
+.council-config {
+    background-color: var(--bg-color-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: var(--space-3);
+    margin-bottom: var(--space-3);
+    animation: slideDown 0.3s ease-out;
+}
+
+.council-config.hidden {
+    display: none;
+}
+
+.council-config-header h3 {
+    margin: 0 0 var(--space-2) 0;
+    font-size: var(--fs-3);
+    color: var(--text-color-primary);
+}
+
+.council-config-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.council-config .form-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.council-config label {
+    font-size: var(--fs-2);
+    color: var(--text-color-secondary);
+}
+
+.checkbox-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    max-height: 150px;
+    overflow-y: auto;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    padding: var(--space-2);
+    background-color: var(--bg-color-primary);
+}
+
+.checkbox-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--fs-2);
+    color: var(--text-color-primary);
+    cursor: pointer;
+}
+
+.checkbox-item input[type="checkbox"] {
+    accent-color: var(--primary-color);
+    width: 16px;
+    height: 16px;
+}
+
+.council-config.hidden,
+#debate-config.hidden {
+    display: none !important;
+}
+
+.council-config.collapsed .council-config-body,
+#debate-config.collapsed .council-config-body {
+    display: none;
+}
+
+.council-config .chevron-icon {
+    transition: transform 0.3s ease;
+}
+
+.council-config.collapsed .chevron-icon {
+    transform: rotate(0deg);
+}
+
+.checkbox-item:hover {
+    background-color: var(--hover-color);
+    border-radius: var(--radius-sm);
+}
+
+@keyframes slideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Debate Mode Styles */
+.debate-message-header {
+    font-size: 0.9em;
+    margin-bottom: 8px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--border-color-soft);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.debate-message-header strong {
+    color: var(--primary-accent-color);
+}
+
+.debate-message.role-host {
+    border-left: 3px solid var(--primary-accent-color);
+}
+
+.debate-message.role-pro {
+    border-left: 3px solid var(--success-color);
+}
+
+.debate-message.role-con {
+    border-left: 3px solid var(--destructive-color);
+}
+
+.debate-message.role-alternative {
+    border-left: 3px solid var(--warning-color);
+}
+
+/* Thinking Details */
+.thinking-details {
+    margin-bottom: 16px;
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-md);
+    background: var(--glass-bg);
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    box-shadow: var(--glass-shadow);
+    overflow: hidden;
+    transition: all var(--duration-medium) var(--ease-standard);
+}
+
+.thinking-details summary {
+    padding: 10px 16px;
+    cursor: pointer;
+    font-weight: 500;
+    font-family: var(--font-heading);
+    color: var(--color-text-muted);
+    user-select: none;
+    outline: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition: color var(--duration-fast) var(--ease-standard);
+}
+
+.thinking-details summary:hover {
+    color: var(--color-text);
+}
+
+.thinking-content {
+    padding: 12px 16px;
+    border-top: 1px solid var(--glass-border);
+    color: var(--color-text-muted);
+    font-size: var(--fs-2);
+    font-family: var(--font-mono);
+    line-height: var(--lh-normal);
+    max-height: 400px;
+    overflow-y: auto !important;
+    display: block !important;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-text-muted) transparent;
+}
+
+.thinking-content::-webkit-scrollbar {
+    width: 8px;
+    /* Slightly wider */
+}
+
+.thinking-content::-webkit-scrollbar-track {
+    background: var(--border-color-soft);
+    /* Visible track */
+    border-radius: 4px;
+}
+
+.thinking-content::-webkit-scrollbar-thumb {
+    background-color: var(--text-color-secondary);
+    /* High contrast thumb */
+    border-radius: 4px;
+    border: 2px solid var(--border-color-soft);
+    /* Padding effect */
+}
+
+.thinking-content::-webkit-scrollbar-thumb:hover {
+    background-color: var(--text-color);
+}
+
+.thinking-block {
+    margin-bottom: 12px;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    font-family: var(--font-family-mono, monospace);
+}
+
+.thinking-block:last-child {
+    margin-bottom: 0;
+}
+
+.thinking-block.partial::after {
+    content: "▋";
+    display: inline-block;
+    vertical-align: middle;
+    width: 6px;
+    height: 14px;
+    background: var(--primary-accent-color);
+    margin-left: 4px;
+    animation: kc-cursor-blink 1s infinite;
+}
+
+@keyframes kc-cursor-blink {
+
+    0%,
+    100% {
+        opacity: 1;
+    }
+
+    50% {
+        opacity: 0;
+    }
+}
+
+/* Custom Model Selector Styles */
+.custom-model-selector {
+    position: relative;
+    display: block;
+    /* Changed from inline-block */
+    flex: 1;
+    /* Take available space */
+    width: 100%;
+    /* Ensure full width */
+    min-width: 200px;
+    font-family: var(--font-family);
+}
+
+.model-selector-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    /* Increased padding to match/exceed password input */
+    background-color: var(--color-surface, var(--secondary-bg-color));
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    /* Match password input radius */
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.2s ease;
+    color: var(--text-color);
+    font-size: 1rem;
+    /* Slightly larger font */
+    gap: 8px;
+    height: 48px;
+    /* Taller fixed height */
+    width: 100%;
+    /* Ensure trigger fills container */
+}
+
+.model-selector-trigger:hover {
+    background-color: var(--color-elev, var(--tertiary-bg-color));
+    border-color: var(--primary-color);
+}
+
+.model-selector-trigger:focus {
+    outline: 2px solid var(--primary-color-alpha);
+    border-color: var(--primary-color);
+}
+
+.model-name {
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+    /* Allow it to take available space */
+    flex: 1;
+    /* Push badges to the right */
+}
+
+.model-badges-mini {
+    display: flex;
+    gap: 8px;
+    /* Increased gap */
+    align-items: center;
+}
+
+.selector-chevron {
+    color: var(--text-color-secondary);
+    display: flex;
+    align-items: center;
+    transition: transform 0.2s ease;
+}
+
+.custom-model-selector.open .selector-chevron {
+    transform: rotate(180deg);
+}
+
+.model-selector-dropdown {
+    display: none;
+    position: absolute;
+    top: calc(100% + 8px);
+    /* Increased spacing */
+    left: 0;
+    width: 100%;
+    min-width: 340px;
+    /* Wider */
+    max-height: 400px;
+    overflow-y: auto;
+    background-color: var(--color-elev, var(--secondary-bg-color));
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+    z-index: 1000;
+    padding: 8px;
+}
+
+.model-option {
+    padding: 12px 16px;
+    /* Increased padding */
+    cursor: pointer;
+    border-radius: var(--radius-sm);
+    transition: background-color 0.15s ease;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 4px;
+}
+
+.model-option:hover {
+    background-color: var(--color-surface, var(--tertiary-bg-color));
+}
+
+.model-option.selected {
+    background-color: var(--primary-color-alpha);
+    border-left: 3px solid var(--primary-color);
+}
+
+.model-option-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.model-option-name {
+    font-weight: 600;
+    color: var(--text-color);
+    font-size: 1.05rem;
+    /* Increased font size */
+}
+
+.model-option-badges {
+    display: flex;
+    gap: 10px;
+}
+
+.model-badge-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-color-secondary);
+    opacity: 0.8;
+    transition: color 0.2s ease, opacity 0.2s ease;
+}
+
+/* FIX: Force icon visibility on hover with high specificity */
+.model-selector-trigger:hover .model-badge-icon,
+.model-option:hover .model-badge-icon {
+    color: var(--text-color) !important;
+    opacity: 1 !important;
+}
+
+.model-badge-icon:hover {
+    color: var(--primary-color) !important;
+    transform: scale(1.1);
+    /* Subtle zoom on direct hover */
+}
+
+.model-option-meta {
+    font-size: 0.85rem;
+    /* Increased font size */
+    color: var(--text-color-secondary);
+    display: flex;
+    gap: 12px;
+}
+
+/* Scrollbar for dropdown */
+.model-selector-dropdown::-webkit-scrollbar {
+    width: 6px;
+}
+
+.model-selector-dropdown::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.model-selector-dropdown::-webkit-scrollbar-thumb {
+    background-color: var(--border-color);
+    border-radius: 3px;
+}
+
+.model-selector-dropdown::-webkit-scrollbar-thumb:hover {
+    background-color: var(--text-color-secondary);
+}
+/* Premium Citations */
+.citation-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    margin: 0 2px;
+    background-color: var(--color-primary, #007bff);
+    color: var(--color-primary-contrast, #ffffff);
+    border-radius: var(--radius-sm, 4px);
+    font-size: 10px;
+    font-family: var(--font-sans, "Inter", sans-serif);
+    font-weight: 700;
+    text-decoration: none;
+    vertical-align: super;
+    transition: all var(--duration-fast, 0.1s) var(--ease-standard, ease);
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+}
+
+.citation-link:hover {
+    transform: translateY(-2px) scale(1.1);
+    box-shadow: var(--shadow-md);
+    filter: brightness(1.1);
+}
+
+.citation-link.pending {
+    background-color: var(--color-surface, #f8f9fa);
+    color: var(--color-text-muted, #6c757d);
+    border: 1px solid var(--color-border, #dee2e6);
+    cursor: default;
+}
+
+.citation-link.pending:hover {
+    transform: none;
+    box-shadow: var(--shadow-sm);
+}
+
+/* Sources Footer Stylings */
+.message-sources-footer {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--color-border);
+    animation: fadeIn var(--duration-standard) var(--ease-standard);
+}
+
+.sources-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--color-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 8px;
+    font-family: var(--font-sans);
+}
+
+.sources-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.source-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    padding: 4px 10px;
+    border-radius: var(--radius-md);
+    transition: all var(--duration-fast) var(--ease-standard);
+    backdrop-filter: blur(var(--glass-blur));
+}
+
+.source-item:hover {
+    background: var(--color-surface-hover);
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-sm);
+}
+
+.source-index {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--color-primary);
+    background: var(--color-primary-alpha);
+    width: 16px;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+}
+
+.source-link {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    text-decoration: none;
+    color: var(--color-text);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.source-favicon {
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+}
+
+.source-domain {
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

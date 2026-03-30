@@ -1,0 +1,12 @@
+/* Popup-specific minimal scaffolding (non-intrusive) */
+body { min-width: 320px; }
+@media (min-width: 400px) { body { min-width: 360px; } }
+/* --- Polish: empty state for chat area --- */
+#chat-area:empty::before {
+  content: "No messages yet";
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--fs-2);
+  padding: var(--space-4);
+  text-align: center;
+}

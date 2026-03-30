@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:;">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;600;700&family=JetBrains+Mono&display=swap"
+        rel="stylesheet">
+    <title>AI Assistant Options</title>
+    <link rel="stylesheet" href="styles/tokens.css">
+    <link rel="stylesheet" href="styles/base.css">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="styles/components.css">
+    <link rel="stylesheet" href="styles/utilities.css">
+    <link rel="stylesheet" href="styles/options.css">
+    <link rel="stylesheet" href="styles/activity.css">
+    <style>
+        .model-item {
+            display: flex;
+            align-items: center;
+            cursor: grab;
+        }
+
+        .model-item.dragging {
+            opacity: 0.5;
+            background: var(--color-surface);
+        }
+
+        .drag-handle {
+            margin-right: 10px;
+            font-size: 20px;
+            color: var(--color-text-muted);
+            cursor: grab;
+        }
+
+        .model-item-label {
+            flex-grow: 1;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="kc-container" role="main">
+        <div class="options-header">
+            <h1>
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                    class="header-icon" aria-hidden="true">
+                    <path
+                        d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z">
+                    </path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+                Settings
+            </h1>
+        </div>
+
+        <div class="options-grid">
+            <!-- Activity Log Card -->
+            <div class="kc-card kc-card--full">
+                <div class="card-header">
+                    <h2>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                            aria-hidden="true">
+                            <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
+                        </svg>
+                        Activity Log
+                    </h2>
+                </div>
+                <div class="activity-controls">
+                    <div class="kc-field">
+                        <label for="activity-from-date" class="kc-label">From:</label>
+                        <input type="datetime-local" id="activity-from-date" name="activity-from-date" class="kc-input">
+                    </div>
+                    <div class="kc-field">
+                        <label for="activity-to-date" class="kc-label">To:</label>
+                        <input type="datetime-local" id="activity-to-date" name="activity-to-date" class="kc-input">
+                    </div>
+                    <div style="flex: 1;"></div>
+                    <button id="export-activity-btn" class="kc-btn kc-btn--ghost">Export</button>
+                    <button id="clear-activity-btn" class="kc-btn kc-btn--danger">Clear Log</button>
+                </div>
+                <div id="activity-log-container">
+                    <!-- Activity log will be rendered here -->
+                </div>
+            </div>
+
+            <!-- General Settings Card -->
+            <div class="kc-card">
+                <div class="card-header">
+                    <h2>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="3"></circle>
+                            <path
+                                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
+                            </path>
+                        </svg>
+                        General
+                    </h2>
+                </div>
+                <div class="form-group">
+                    <div class="kc-field">
+                        <label for="theme-preference" class="kc-label">Theme</label>
+                        <select id="theme-preference" class="kc-select" aria-label="Theme preference">
+                            <option value="system">System</option>
+                            <option value="light">Light</option>
+                            <option value="dark">Dark</option>
+                        </select>
+                    </div>
+                    <div class="kc-field">
+                        <label for="font-size" class="kc-label">Message Font Size: <span
+                                id="font-size-value">16px</span></label>
+                        <div class="range-wrapper">
+                            <input type="range" id="font-size" name="font-size" min="12" max="24" step="1" value="16"
+                                class="kc-input" aria-label="Font size">
+                        </div>
+                    </div>
+                    <div class="checkbox-list" style="margin-top: var(--space-3);">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="enable-suggested-questions" name="enableSuggestedQuestions"
+                                checked>
+                            <span class="checkbox-text">Enable Suggested Questions</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Security Settings Card -->
+            <div class="kc-card">
+                <div class="card-header">
+                    <h2>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                            aria-hidden="true">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                        </svg>
+                        Security
+                    </h2>
+                </div>
+                <div class="form-group">
+                    <div class="checkbox-list">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="ratelimit-enabled" name="ratelimitEnabled" checked>
+                            <span class="checkbox-text">Enable Rate Limiting</span>
+                        </label>
+                    </div>
+                    <div class="kc-field">
+                        <label for="ratelimit-api-calls" class="kc-label">API Calls (per min): <span
+                                id="ratelimit-api-value">20</span></label>
+                        <div class="range-wrapper">
+                            <input type="range" id="ratelimit-api-calls" name="ratelimitApiCalls" min="5" max="100"
+                                step="5" value="20" class="kc-input">
+                        </div>
+                    </div>
+                    <div class="kc-field">
+                        <label for="ratelimit-global" class="kc-label">Global Limit (per hour): <span
+                                id="ratelimit-global-value">100</span></label>
+                        <div class="range-wrapper">
+                            <input type="range" id="ratelimit-global" name="ratelimitGlobal" min="50" max="500"
+                                step="10" value="100" class="kc-input">
+                        </div>
+                    </div>
+                    <div class="kc-field">
+                        <label for="ratelimit-websearch" class="kc-label">Web Search (per min): <span
+                                id="ratelimit-websearch-value">5</span></label>
+                        <div class="range-wrapper">
+                            <input type="range" id="ratelimit-websearch" name="ratelimitWebsearch" min="1" max="20"
+                                step="1" value="5" class="kc-input">
+                        </div>
+                    </div>
+                    <div class="kc-field">
+                        <label for="ratelimit-tts" class="kc-label">TTS (per min): <span
+                                id="ratelimit-tts-value">10</span></label>
+                        <div class="range-wrapper">
+                            <input type="range" id="ratelimit-tts" name="ratelimitTts" min="5" max="30" step="1"
+                                value="10" class="kc-input">
+                        </div>
+                    </div>
+                    <div style="margin-top: var(--space-2);">
+                        <button id="reset-security-defaults-btn" class="kc-btn kc-btn--ghost"
+                            style="font-size: var(--fs-1); padding: 4px 8px;">
+                            Reset Defaults
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Manage Models Card -->
+            <div class="kc-card kc-card--full">
+                <div class="card-header">
+                    <h2>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                            aria-hidden="true">
+                            <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"></path>
+                            <path d="M3 15v4h16a2 2 0 0 0 0-4H3z"></path>
+                        </svg>
+                        Manage Models
+                    </h2>
+                </div>
+
+                <div class="kc-text-sm kc-text-muted" style="margin-bottom: var(--space-3);">
+                    The master password is no longer stored. You will be prompted to enter it when saving, editing, or
+                    exporting models with API keys.
+                </div>
+
+                <section id="password-management-section" class="kc-stack kc-gap-2"
+                    style="margin-bottom: var(--space-4);">
+                    <form id="password-management-form" class="kc-stack kc-gap-2">
+                        <div id="current-password-container" class="hidden kc-field">
+                            <label for="current-password" class="kc-label">Current Master Password:</label>
+                            <input type="password" id="current-password" name="current-password" class="kc-input">
+                        </div>
+                        <div class="kc-field">
+                            <label for="new-password" class="kc-label">New Master Password:</label>
+                            <input type="password" id="new-password" name="new-password" required class="kc-input">
+                        </div>
+                        <div class="kc-field">
+                            <label for="confirm-new-password" class="kc-label">Confirm New Password:</label>
+                            <input type="password" id="confirm-new-password" name="confirm-new-password" required
+                                class="kc-input">
+                        </div>
+                        <div class="form-actions kc-cluster kc-gap-2">
+                            <button type="submit" id="update-password-btn" class="kc-btn kc-btn--primary">
+                                Set/Update Password
+                            </button>
+                        </div>
+                    </form>
+                    <p id="password-status" class="kc-text-sm kc-text-muted" role="status" aria-live="polite"></p>
+                </section>
+
+                <div id="models-list" class="kc-stack kc-gap-2" style="margin-bottom: var(--space-3);">
+                    <!-- Saved models will be listed here -->
+                </div>
+
+                <button id="add-model-btn" class="kc-btn kc-btn--primary" style="width: fit-content;">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <path d="M12 5v14"></path>
+                        <path d="M5 12h14"></path>
+                    </svg>
+                    Add New Model
+                </button>
+
+                <div class="export-import-btns kc-cluster kc-gap-2" style="margin-top: var(--space-4);">
+                    <button id="export-models-btn" class="kc-btn kc-btn--ghost">Export Models</button>
+                    <button id="import-models-btn" class="kc-btn kc-btn--ghost">Import Models</button>
+                    <button id="delete-all-models-btn" class="kc-btn kc-btn--danger">Delete All Models</button>
+                    <input type="file" id="import-models-input" accept="application/json" style="display:none;"
+                        aria-label="Import models JSON file">
+                </div>
+                <div class="kc-text-sm kc-text-muted" style="margin-top: var(--space-2);">
+                    Export your saved models to a JSON file or import them from a backup. Only valid exported JSON files
+                    are supported.
+                </div>
+            </div>
+
+            <!-- Prompt Manager Card -->
+            <div class="kc-card kc-card--full">
+                <div class="card-header">
+                    <h2>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                            aria-hidden="true">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                            <polyline points="14 2 14 8 20 8"></polyline>
+                            <line x1="16" y1="13" x2="8" y2="13"></line>
+                            <line x1="16" y1="17" x2="8" y2="17"></line>
+                            <polyline points="10 9 9 9 8 9"></polyline>
+                        </svg>
+                        Prompt Manager
+                    </h2>
+                </div>
+                <div id="prompts-list" class="kc-stack kc-gap-2" style="margin-bottom: var(--space-3);">
+                    <!-- Saved prompts will be listed here -->
+                </div>
+                <button id="add-prompt-btn" class="kc-btn kc-btn--primary" style="width: fit-content;">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <path d="M12 5v14"></path>
+                        <path d="M5 12h14"></path>
+                    </svg>
+                    Add New Prompt
+                </button>
+                <div class="export-import-btns kc-cluster kc-gap-4" style="margin-top: var(--space-4);">
+                    <button id="export-prompts-btn" class="kc-btn kc-btn--ghost">Export</button>
+                    <button id="import-prompts-btn" class="kc-btn kc-btn--ghost">Import</button>
+                    <button id="delete-all-prompts-btn" class="kc-btn kc-btn--danger">Delete All</button>
+                    <input type="file" id="import-prompts-input" accept="application/json" style="display:none;"
+                        aria-label="Import prompts JSON file">
+                </div>
+            </div>
+
+            <!-- TTS Models Card -->
+            <div class="kc-card kc-card--full">
+                <div class="card-header">
+                    <h2>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                            aria-hidden="true">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                        </svg>
+                        TTS Models
+                    </h2>
+                </div>
+                <div id="tts-models-list" class="kc-stack kc-gap-2" style="margin-bottom: var(--space-3);">
+                    <!-- Saved TTS models will be listed here -->
+                </div>
+                <button id="add-tts-model-btn" class="kc-btn kc-btn--primary" style="width: fit-content;">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <path d="M12 5v14"></path>
+                        <path d="M5 12h14"></path>
+                    </svg>
+                    Add New TTS Model
+                </button>
+
+                <div id="active-tts-model-section" class="kc-stack kc-gap-2" style="margin-top: var(--space-4);">
+                    <h3>Active TTS Model</h3>
+                    <div id="active-tts-model-radios" class="kc-stack kc-gap-2"></div>
+                </div>
+
+                <div class="export-import-btns kc-cluster kc-gap-4" style="margin-top: var(--space-4);">
+                    <button id="export-tts-models-btn" class="kc-btn kc-btn--ghost">Export</button>
+                    <button id="import-tts-models-btn" class="kc-btn kc-btn--ghost">Import</button>
+                    <button id="delete-all-tts-models-btn" class="kc-btn kc-btn--danger">Delete All</button>
+                    <input type="file" id="import-tts-models-input" accept="application/json" style="display:none;"
+                        aria-label="Import TTS models JSON file">
+                </div>
+            </div>
+
+            <!-- Chat History Card -->
+            <div class="kc-card">
+                <div class="card-header">
+                    <h2>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                            aria-hidden="true">
+                            <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                            <path d="M2 17l10 5 10-5"></path>
+                            <path d="M2 12l10 5 10-5"></path>
+                        </svg>
+                        Chat History
+                    </h2>
+                </div>
+                <button id="view-history-btn" class="kc-btn kc-btn--ghost" style="width: 100%;">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                        <path d="M2 17l10 5 10-5"></path>
+                        <path d="M2 12l10 5 10-5"></path>
+                    </svg>
+                    View Chat History
+                </button>
+            </div>
+
+        </div>
+
+        <!-- Edit Forms (Hidden by default, shown via JS) -->
+        <div class="edit-form-container hidden" id="add-edit-model-form-container">
+            <section id="add-edit-model-form" class="kc-stack kc-gap-3">
+                <h2 id="form-title"
+                    style="font-size: var(--fs-3); font-weight: 600; margin-bottom: var(--space-3); display: flex; align-items: center; gap: var(--space-2);">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                    </svg>
+                    Add New Model
+                </h2>
+                <form id="model-form" class="kc-stack kc-gap-3">
+                    <input type="hidden" id="model-id" name="model-id">
+
+                    <div class="kc-field">
+                        <label for="label" class="kc-label">Label*:</label>
+                        <input type="text" id="label" name="label" required class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="model-request-name" class="kc-label">Model Request Name*:</label>
+                        <input type="text" id="model-request-name" name="modelRequestName" required class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="server-endpoint" class="kc-label">Server Endpoint*:</label>
+                        <input type="url" id="server-endpoint" name="serverEndpoint" required
+                            placeholder="https://api.example.com/v1/chat/completions" class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="context-size" class="kc-label">Context Size:</label>
+                        <input type="number" id="context-size" name="contextSize" placeholder="262144" class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="prompt-token-cost" class="kc-label">Prompt Token Cost (per 1M tokens):</label>
+                        <input type="number" id="prompt-token-cost" name="promptTokenCost" placeholder="0.20"
+                            step="0.01" class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="completion-token-cost" class="kc-label">Completion Token Cost (per 1M
+                            tokens):</label>
+                        <input type="number" id="completion-token-cost" name="completionTokenCost" placeholder="0.50"
+                            step="0.01" class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="temperature" class="kc-label">Temperature (0.0 - 2.0):</label>
+                        <input type="number" id="temperature" name="temperature" placeholder="Default" min="0" max="2"
+                            step="0.1" class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="top-p" class="kc-label">Top P (0.0 - 1.0):</label>
+                        <input type="number" id="top-p" name="topP" placeholder="Default" min="0" max="1" step="0.01"
+                            class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="top-k" class="kc-label">Top K (Integer):</label>
+                        <input type="number" id="top-k" name="topK" placeholder="Default" min="0" step="1"
+                            class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="api-key" class="kc-label">API Key*:</label>
+                        <input type="password" id="api-key" name="apiKey" required class="kc-input">
+                    </div>
+
+                    <div class="kc-field" style="grid-column: 1 / -1;">
+                        <label for="system-prompt" class="kc-label">System Prompt:</label>
+                        <textarea id="system-prompt" name="systemPrompt" rows="4"
+                            placeholder="You are a helpful AI assistant..." class="kc-textarea"></textarea>
+                    </div>
+
+                    <div class="checkbox-wrapper kc-field">
+                        <label for="vision-support" class="checkbox-label">
+                            <input type="checkbox" id="vision-support" name="visionSupport">
+                            <span class="checkbox-text">Vision Support</span>
+                        </label>
+                    </div>
+
+                    <div class="checkbox-wrapper kc-field">
+                        <label for="think-support" class="checkbox-label">
+                            <input type="checkbox" id="think-support" name="thinkSupport">
+                            <span class="checkbox-text">Think Function Support</span>
+                        </label>
+                    </div>
+
+                    <div class="checkbox-wrapper kc-field">
+                        <label for="webSearchSupport" class="checkbox-label">
+                            <input type="checkbox" id="webSearchSupport" name="webSearchSupport">
+                            <span class="checkbox-text">Web Search Support</span>
+                        </label>
+                    </div>
+
+                    <div class="checkbox-wrapper kc-field">
+                        <label for="webScrapingSupport" class="checkbox-label">
+                            <input type="checkbox" id="webScrapingSupport" name="webScrapingSupport">
+                            <span class="checkbox-text">Web Scraping Support</span>
+                        </label>
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="webSearchPrice" class="kc-label">Web Search Price (per 1K calls, $):</label>
+                        <input type="number" id="webSearchPrice" name="webSearchPrice" placeholder="10.00" step="0.01"
+                            min="0" class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="webScrapingPrice" class="kc-label">Web Scraping Price (per 1K calls, $):</label>
+                        <input type="number" id="webScrapingPrice" name="webScrapingPrice" placeholder="10.00"
+                            step="0.01" min="0" class="kc-input">
+                    </div>
+
+                    <div class="checkbox-wrapper kc-field">
+                        <label for="is-default" class="checkbox-label">
+                            <input type="checkbox" id="is-default" name="isDefault">
+                            <span class="checkbox-text">Set as Default Model</span>
+                        </label>
+                    </div>
+
+                    <div class="form-actions kc-cluster kc-gap-2">
+                        <button type="submit" id="save-model-btn" class="kc-btn kc-btn--primary">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round" aria-hidden="true">
+                                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                                <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                                <polyline points="7 3 7 8 15 8"></polyline>
+                            </svg>
+                            Save Model
+                        </button>
+                        <button type="button" id="cancel-edit-btn" class="kc-btn kc-btn--ghost">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round" aria-hidden="true">
+                                <path d="M18 6 6 18"></path>
+                                <path d="m6 6 12 12"></path>
+                            </svg>
+                            Cancel
+                        </button>
+                    </div>
+                </form>
+            </section>
+        </div>
+
+        <div class="edit-form-container hidden" id="add-edit-prompt-form-container">
+            <section id="add-edit-prompt-form" class="kc-stack kc-gap-3">
+                <h2 id="prompt-form-title"
+                    style="font-size: var(--fs-3); font-weight: 600; margin-bottom: var(--space-3); display: flex; align-items: center; gap: var(--space-2);">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                    </svg>
+                    Add New Prompt
+                </h2>
+                <form id="prompt-form" class="kc-stack kc-gap-3">
+                    <input type="hidden" id="prompt-id" name="prompt-id">
+                    <div class="kc-field">
+                        <label for="prompt-name" class="kc-label">Prompt Name*:</label>
+                        <input type="text" id="prompt-name" name="prompt-name" required class="kc-input">
+                    </div>
+                    <div class="kc-field">
+                        <label for="prompt-text" class="kc-label">Prompt Text*:</label>
+                        <textarea id="prompt-text" name="prompt-text" rows="6" required class="kc-textarea"></textarea>
+                    </div>
+                    <div class="form-actions kc-cluster kc-gap-2">
+                        <button type="submit" id="save-prompt-btn" class="kc-btn kc-btn--primary">Save Prompt</button>
+                        <button type="button" id="cancel-prompt-edit-btn" class="kc-btn kc-btn--ghost">Cancel</button>
+                    </div>
+                </form>
+            </section>
+        </div>
+
+        <div class="edit-form-container hidden" id="add-edit-tts-model-form-container">
+            <section id="add-edit-tts-model-form" class="kc-stack kc-gap-3">
+                <h2 id="tts-form-title"
+                    style="font-size: var(--fs-3); font-weight: 600; margin-bottom: var(--space-3); display: flex; align-items: center; gap: var(--space-2);">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                    </svg>
+                    Add New TTS Model
+                </h2>
+                <form id="tts-model-form" class="kc-stack kc-gap-3">
+                    <input type="hidden" id="tts-model-id" name="tts-model-id">
+
+                    <div class="kc-field">
+                        <label for="tts-label" class="kc-label">Label*:</label>
+                        <input type="text" id="tts-label" name="tts-label" required class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="tts-server-endpoint" class="kc-label">Server Endpoint*:</label>
+                        <input type="url" id="tts-server-endpoint" name="tts-serverEndpoint" required
+                            placeholder="https://api.venice.ai" class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="tts-api-key" class="kc-label">API Key*:</label>
+                        <input type="password" id="tts-api-key" name="tts-apiKey" required class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="tts-default-voice" class="kc-label">Default Voice:</label>
+                        <input type="text" id="tts-default-voice" name="tts-defaultVoice" required class="kc-input"
+                            placeholder="af_sky">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="tts-model" class="kc-label">Model:</label>
+                        <input type="text" id="tts-model" name="tts-model" required class="kc-input"
+                            placeholder="tts-kokoro">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="tts-response-format" class="kc-label">Response Format:</label>
+                        <select id="tts-response-format" name="tts-responseFormat" class="kc-select">
+                            <option value="mp3">mp3</option>
+                            <option value="aac">aac</option>
+                        </select>
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="tts-speed" class="kc-label">Speed (0.25-4.0):</label>
+                        <input type="number" id="tts-speed" name="tts-speed" min="0.25" max="4.0" step="0.25"
+                            value="1.0" class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="tts-price" class="kc-label">Price per 1M characters ($):</label>
+                        <input type="number" id="tts-price" name="tts-price" min="0" step="0.01" placeholder="3.50"
+                            class="kc-input">
+                    </div>
+
+                    <div class="checkbox-wrapper kc-field">
+                        <label for="tts-is-default" class="checkbox-label">
+                            <input type="checkbox" id="tts-is-default" name="tts-isDefault">
+                            <span class="checkbox-text">Set as Default TTS Model</span>
+                        </label>
+                    </div>
+
+                    <div class="form-actions kc-cluster kc-gap-2">
+                        <button type="submit" id="save-tts-model-btn" class="kc-btn kc-btn--primary">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round" aria-hidden="true">
+                                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                                <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                                <polyline points="7 3 7 8 15 8"></polyline>
+                            </svg>
+                            Save TTS Model
+                        </button>
+                        <button type="button" id="cancel-tts-edit-btn" class="kc-btn kc-btn--ghost">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round" aria-hidden="true">
+                                <path d="M18 6 6 18"></path>
+                                <path d="m6 6 12 12"></path>
+                            </svg>
+                            Cancel
+                        </button>
+                    </div>
+                </form>
+            </section>
+        </div>
+
+    </div>
+
+    <script src="chat-shared.js"></script>
+    <script src="crypto-utils.js"></script>
+    <script src="options.js"></script>
+</body>
+
+</html>

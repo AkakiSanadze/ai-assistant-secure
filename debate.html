@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Debate Arena</title>
+    <link rel="stylesheet" href="styles/tokens.css">
+    <link rel="stylesheet" href="styles/base.css">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="styles/components.css">
+    <link rel="stylesheet" href="styles/utilities.css">
+    <link rel="stylesheet" href="styles/debate.css">
+</head>
+
+<body>
+    <div class="debate-container kc-container" role="main">
+        <div class="debate-layout">
+            <!-- Sidebar for debate history and setup -->
+            <aside class="debate-sidebar">
+                <div class="sidebar-header">
+                    <div class="header-top"
+                        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                        <button id="back-to-chat-btn" class="icon-btn" title="Back to Chat"
+                            style="background: none; border: none; color: var(--text-color-secondary); cursor: pointer;">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2">
+                                <path d="M19 12H5M12 19l-7-7 7-7" />
+                            </svg>
+                        </button>
+                        <div class="debate-logo">AI Debate Arena</div>
+                    </div>
+                    <button id="new-debate-btn" class="primary kc-btn kc-btn--primary">
+                        <span>+</span> New Debate
+                    </button>
+                </div>
+
+                <!-- Debate Setup Panel (shown when starting new debate) -->
+                <div id="debate-setup" class="debate-setup">
+                    <h3>Setup Debate</h3>
+
+                    <div class="form-group">
+                        <label for="debate-topic">Topic</label>
+                        <input type="text" id="debate-topic" class="kc-input" placeholder="Enter debate topic..." />
+                        <button id="use-page-title-btn" class="kc-btn kc-btn--secondary"
+                            style="margin-top: 8px; width: 100%;">
+                            Use Page Title
+                        </button>
+                    </div>
+
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="include-page-context" checked>
+                            Include page content as context
+                        </label>
+                        <small id="page-context-preview" class="text-secondary"></small>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Debaters</label>
+                        <div id="debater-list" class="checkbox-list">
+                            <!-- Populated dynamically with model checkboxes -->
+                        </div>
+                        <small class="text-secondary" id="debater-count">Select 2-4 models</small>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="host-selector">Debate Host (Moderator)</label>
+                        <select id="host-selector" class="kc-select">
+                            <!-- Populated dynamically with models -->
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="rebuttal-rounds">Rebuttal Rounds</label>
+                        <select id="rebuttal-rounds" class="kc-select">
+                            <option value="1">1 Round</option>
+                            <option value="2" selected>2 Rounds</option>
+                            <option value="3">3 Rounds</option>
+                        </select>
+                    </div>
+
+                    <button id="start-debate-btn" class="primary kc-btn kc-btn--primary" style="width: 100%;" disabled>
+                        Start Debate
+                    </button>
+                </div>
+
+                <!-- Debate History -->
+                <div id="debate-history" class="debate-history hidden">
+                    <div class="sidebar-search">
+                        <input type="text" id="debate-search" placeholder="Search debates..." class="kc-input">
+                    </div>
+                    <div id="history-list" class="debate-history-list">
+                        <!-- Populated with past debates -->
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Main debate stage -->
+            <main class="debate-main">
+                <header class="debate-header">
+                    <div class="debate-info">
+                        <h1 id="debate-topic-display" class="debate-title">Debate Arena</h1>
+                        <div id="debate-phase" class="debate-phase">Ready to begin</div>
+                    </div>
+                    <div class="debate-controls kc-cluster kc-gap-2">
+                        <button id="pause-debate-btn" class="icon-btn kc-icon-btn hidden" title="Pause Debate"
+                            aria-label="Pause Debate">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="6" y="4" width="4" height="16"></rect>
+                                <rect x="14" y="4" width="4" height="16"></rect>
+                            </svg>
+                        </button>
+                        <button id="resume-debate-btn" class="icon-btn kc-icon-btn hidden" title="Resume Debate"
+                            aria-label="Resume Debate">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2">
+                                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                            </svg>
+                        </button>
+                        <button id="stop-debate-btn" class="icon-btn kc-icon-btn hidden" title="Stop Debate"
+                            aria-label="Stop Debate">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="4" y="4" width="16" height="16"></rect>
+                            </svg>
+                        </button>
+                        <button id="export-debate-btn" class="icon-btn kc-icon-btn hidden" title="Export Transcript"
+                            aria-label="Export Transcript">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="7 10 12 15 17 10"></polyline>
+                                <line x1="12" y1="15" x2="12" y2="3"></line>
+                            </svg>
+                        </button>
+                        <button id="theme-toggle-btn" class="icon-btn kc-icon-btn" title="Toggle theme"
+                            aria-label="Toggle theme">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+                            </svg>
+                        </button>
+                    </div>
+                </header>
+
+                <!-- Progress tracker -->
+                <div id="debate-progress" class="debate-progress hidden">
+                    <div class="progress-bar">
+                        <div class="progress-step" data-phase="setup">Setup</div>
+                        <div class="progress-step" data-phase="intro">Introduction</div>
+                        <div class="progress-step" data-phase="opening">Opening</div>
+                        <div class="progress-step" data-phase="questions">Q&A</div>
+                        <div class="progress-step" data-phase="rebuttals">Rebuttals</div>
+                        <div class="progress-step" data-phase="closing">Closing</div>
+                        <div class="progress-step" data-phase="summary">Summary</div>
+                    </div>
+                </div>
+
+                <!-- Debate stage -->
+                <div id="debate-stage" class="debate-stage">
+                    <div class="welcome-screen">
+                        <div class="welcome-icon">⚖️</div>
+                        <h2>Welcome to AI Debate Arena</h2>
+                        <p>Configure your debate in the sidebar and click "Start Debate" to begin.</p>
+                        <p class="text-secondary">Multiple AI models will engage in structured debates,
+                            moderated by a host AI that generates questions based on your topic.</p>
+                    </div>
+                </div>
+
+                <!-- Participants display (shown during debate) -->
+                <div id="participants-bar" class="participants-bar hidden">
+                    <div class="participant host-participant">
+                        <span class="participant-role">Host</span>
+                        <span class="participant-name" id="host-name">—</span>
+                    </div>
+                    <div class="participants-debaters" id="debaters-list">
+                        <!-- Populated with debater chips -->
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <script src="lib/purify.min.js"></script>
+    <script src="password-validator.js"></script>
+    <script src="input-validator.js"></script>
+    <script src="debate-prompts.js"></script>
+    <script src="debate-config.js"></script>
+    <script src="debate-storage.js"></script>
+    <script src="debate-ui.js"></script>
+    <script src="debate-controller.js"></script>
+</body>
+
+</html>

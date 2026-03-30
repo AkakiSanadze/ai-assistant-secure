@@ -1,0 +1,58 @@
+/* Base and minimal reset */
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html { color-scheme: light dark; }
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--fs-3);
+  line-height: var(--lh-normal);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+img, svg, video { max-width: 100%; height: auto; }
+
+a {
+  color: var(--color-primary);
+  text-decoration-color: color-mix(in oklab, var(--color-primary), transparent 70%);
+  text-underline-offset: 2px;
+}
+
+button, input, select, textarea { font: inherit; color: inherit; }
+
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Simple layout helpers (namespaced) */
+.kc-container {
+  width: min(100%, 960px);
+  margin-inline: auto;
+  padding: var(--space-4);
+}
+
+.kc-stack > * + * { margin-top: var(--space-3); }
+
+.kc-cluster {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}

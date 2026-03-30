@@ -1,0 +1,127 @@
+/* Design Tokens: colors, typography, spacing, radii, shadows, motion, z-index */
+:root {
+  color-scheme: light dark;
+
+  /* colors (light) */
+  --color-bg: hsl(0 0% 100%);
+  --color-surface: hsl(210 20% 98%);
+  --color-elev: hsl(210 20% 96%);
+  --color-border: hsl(210 16% 86%);
+  --color-text: hsl(210 15% 15%);
+  --color-text-muted: hsl(210 10% 40%);
+  --color-primary: hsl(220 90% 56%);
+  --color-primary-contrast: hsl(0 0% 100%);
+  --color-primary-hover: hsl(220 90% 50%);
+  --color-primary-active: hsl(220 90% 44%);
+  --color-accent: hsl(280 85% 60%);
+  --color-danger: hsl(0 75% 55%);
+  --color-warning: hsl(40 95% 45%);
+  --color-success: hsl(145 60% 40%);
+  --color-focus: hsl(220 90% 56%);
+
+  /* glassmorphism */
+  --glass-bg: hsl(0 0% 100% / 0.7);
+  --glass-border: hsl(0 0% 100% / 0.3);
+  --glass-blur: 12px;
+  --glass-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.07);
+
+  /* typography */
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-heading: 'Outfit', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  --fs-0: 12px;
+  --fs-1: 13px;
+  --fs-2: 14px;
+  --fs-3: 16px;
+  --fs-4: 18px;
+  --fs-5: 20px;
+  --fs-6: 24px;
+  --lh-tight: 1.25;
+  --lh-normal: 1.6;
+
+  /* spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-full: 9999px;
+
+  /* shadows */
+  --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+  --shadow-premium: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+
+  /* animation */
+  --duration-fast: 150ms;
+  --duration-medium: 250ms;
+  --duration-slow: 400ms;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* z-index */
+  --z-base: 1;
+  --z-sticky: 10;
+  --z-tooltip: 100;
+  --z-modal: 1000;
+}
+
+/* explicit theme via data attribute */
+:root[data-theme="dark"] {
+  --color-bg: hsl(210 10% 10%);
+  --color-surface: hsl(210 10% 14%);
+  --color-elev: hsl(210 10% 18%);
+  --color-border: hsl(210 10% 28%);
+  --color-text: hsl(210 15% 92%);
+  --color-text-muted: hsl(210 10% 65%);
+  --color-primary: hsl(220 90% 66%);
+  --color-primary-contrast: hsl(210 10% 10%);
+  --color-primary-hover: hsl(220 90% 72%);
+  --color-primary-active: hsl(220 90% 56%);
+  --color-accent: hsl(280 85% 70%);
+  --color-danger: hsl(0 75% 60%);
+  --color-warning: hsl(40 95% 55%);
+  --color-success: hsl(145 60% 50%);
+  --color-focus: hsl(220 90% 66%);
+
+  /* glassmorphism (dark) */
+  --glass-bg: hsl(210 10% 14% / 0.7);
+  --glass-border: hsl(210 10% 30% / 0.5);
+  --glass-blur: 16px;
+  --glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+}
+
+/* system preference fallback: active unless user forced light theme via [data-theme="light"] */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-bg: hsl(210 10% 10%);
+    --color-surface: hsl(210 10% 14%);
+    --color-elev: hsl(210 10% 18%);
+    --color-border: hsl(210 10% 28%);
+    --color-text: hsl(210 15% 92%);
+    --color-text-muted: hsl(210 10% 65%);
+    --color-primary: hsl(220 90% 66%);
+    --color-primary-contrast: hsl(210 10% 10%);
+    --color-primary-hover: hsl(220 90% 72%);
+    --color-primary-active: hsl(220 90% 56%);
+    --color-accent: hsl(280 85% 70%);
+    --color-danger: hsl(0 75% 60%);
+    --color-warning: hsl(40 95% 55%);
+    --color-success: hsl(145 60% 50%);
+    --color-focus: hsl(220 90% 66%);
+
+    /* glassmorphism (dark) */
+    --glass-bg: hsl(210 10% 14% / 0.7);
+    --glass-border: hsl(210 10% 30% / 0.5);
+    --glass-blur: 16px;
+    --glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+  }
+}

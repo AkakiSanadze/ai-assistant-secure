@@ -1,0 +1,221 @@
+/* Options page minimal scaffolding */
+.kc-container {
+    padding-top: var(--space-5);
+    padding-bottom: var(--space-8);
+    max-width: 900px;
+    /* Limit width for better readability */
+    margin: 0 auto;
+}
+
+/* Header Styling */
+.options-header {
+    margin-bottom: var(--space-6);
+    padding-bottom: var(--space-4);
+    border-bottom: 1px solid var(--color-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.options-header h1 {
+    font-size: var(--fs-4);
+    font-weight: 700;
+    color: var(--color-text);
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.header-icon {
+    color: var(--color-primary);
+}
+
+/* Grid Layout for Cards */
+.options-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--space-5);
+}
+
+@media (min-width: 768px) {
+    .options-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    /* Span full width for larger sections */
+    .options-grid>.kc-card--full {
+        grid-column: 1 / -1;
+    }
+}
+
+/* Card Specifics */
+.kc-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    height: 100%;
+    /* Equal height in grid */
+}
+
+.card-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.card-header h2 {
+    font-size: var(--fs-3);
+    font-weight: 600;
+    color: var(--color-text);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.card-header svg {
+    color: var(--color-text-muted);
+}
+
+/* Form Layouts within Cards */
+.form-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+/* Range Input Styling Enhancements */
+.range-wrapper {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.range-wrapper input[type="range"] {
+    flex: 1;
+}
+
+.range-value {
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-muted);
+    font-size: var(--fs-2);
+    min-width: 3ch;
+    text-align: right;
+}
+
+/* Checkbox List */
+.checkbox-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    cursor: pointer;
+    user-select: none;
+}
+
+.checkbox-text {
+    font-size: var(--fs-2);
+    color: var(--color-text);
+}
+
+.radio-label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    cursor: pointer;
+    user-select: none;
+    padding: var(--space-2) 0;
+}
+
+.checkbox-wrapper {
+    margin-bottom: var(--space-2);
+}
+
+/* Model/Prompt List Items */
+.list-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-3);
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    transition: border-color 0.2s ease, transform 0.1s ease;
+}
+
+.list-item:hover {
+    border-color: var(--color-primary);
+    transform: translateY(-1px);
+}
+
+.list-item-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.list-item-title {
+    font-weight: 500;
+    color: var(--color-text);
+}
+
+.list-item-subtitle {
+    font-size: var(--fs-1);
+    color: var(--color-text-muted);
+}
+
+.list-item-actions {
+    display: flex;
+    gap: var(--space-2);
+}
+
+/* Activity Log Specifics */
+.activity-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: flex-end;
+    margin-bottom: var(--space-4);
+}
+
+#activity-log-container {
+    max-height: 400px;
+    overflow-y: auto;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg);
+    padding: var(--space-2);
+}
+
+/* Modal/Overlay for Forms (if we want to make them pop up, 
+   but for now keeping them inline or toggled is fine, 
+   just styling the container) */
+.edit-form-container {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    padding: var(--space-5);
+    margin-top: var(--space-4);
+    box-shadow: var(--shadow-md);
+    animation: slideDown 0.3s ease-out;
+}
+
+@keyframes slideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}

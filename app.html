@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Assistant</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;600;700&family=JetBrains+Mono&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="styles/tokens.css">
+    <link rel="stylesheet" href="styles/base.css">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="styles/components.css">
+    <link rel="stylesheet" href="styles/utilities.css">
+    <link rel="stylesheet" href="styles/sidepanel.css">
+    <link rel="stylesheet" href="styles/app.css">
+    <link rel="stylesheet" href="styles/popup-audio-player.css">
+</head>
+
+<body>
+    <div class="container side-panel-container full-page-container kc-container kc-stack" role="main" tabindex="-1">
+        <div class="app-layout">
+            <aside class="app-sidebar">
+                <div class="sidebar-header">
+                    <button id="new-chat-btn" class="primary kc-btn kc-btn--primary">
+                        <span>+</span> New Chat
+                    </button>
+                    <button id="delete-all-history-btn" class="icon-btn kc-icon-btn" title="Delete All History"
+                        aria-label="Delete All History">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2">
+                            </path>
+                        </svg>
+                    </button>
+                </div>
+                <div class="sidebar-search">
+                    <input type="text" id="history-search" placeholder="Search history..." class="kc-input">
+                </div>
+                <div id="history-list" class="sidebar-history-list">
+                    <!-- History items will be populated here -->
+                </div>
+            </aside>
+
+            <main class="app-main">
+                <header class="side-panel-header kc-cluster kc-gap-2">
+                    <select id="model-selector" class="kc-select" aria-label="Model"></select>
+                    <div class="header-actions kc-cluster kc-gap-2">
+                        <button id="theme-toggle-btn" class="icon-btn kc-icon-btn" title="Toggle theme"
+                            aria-label="Toggle theme">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+                            </svg>
+                        </button>
+
+                        <!-- Council Mode toggle -->
+                        <input type="checkbox" id="council-mode-toggle" class="kc-visually-hidden"
+                            aria-label="Enable Council Mode">
+                        <label for="council-mode-toggle" class="icon-btn kc-icon-btn" title="Enable Council Mode"
+                            aria-label="Enable Council Mode">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                                <circle cx="9" cy="7" r="4"></circle>
+                                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                            </svg>
+                        </label>
+
+                        <!-- Debate Mode toggle -->
+                        <input type="checkbox" id="debate-mode-toggle" class="kc-visually-hidden"
+                            aria-label="Enable Debate Mode">
+                        <label for="debate-mode-toggle" class="icon-btn kc-icon-btn" title="Enable Debate Mode"
+                            aria-label="Enable Debate Mode">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path
+                                    d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z" />
+                            </svg>
+                        </label>
+
+                        <!-- Web Search toggle (icon switch in header). Input kept with same ID for JS wiring -->
+                        <input type="checkbox" id="web-search-toggle" class="kc-visually-hidden"
+                            aria-label="Enable Web Search">
+                        <label for="web-search-toggle" class="icon-btn kc-icon-btn" title="Enable Web Search"
+                            aria-label="Enable Web Search">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <path d="m21 21-4.3-4.3"></path>
+                            </svg>
+                        </label>
+
+                        <!-- Web Scraping toggle (icon switch in header). Input kept with same ID for JS wiring -->
+                        <input type="checkbox" id="web-scraping-toggle" class="kc-visually-hidden"
+                            aria-label="Enable Web Scraping">
+                        <label for="web-scraping-toggle" class="icon-btn kc-icon-btn" title="Enable Web Scraping"
+                            aria-label="Enable Web Scraping">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7"></path>
+                                <line x1="16" y1="5" x2="22" y2="5"></line>
+                                <line x1="19" y1="2" x2="19" y2="8"></line>
+                            </svg>
+                        </label>
+
+                        <!-- Use page content toggle (icon switch in header). Input kept with same ID for JS wiring -->
+                        <input type="checkbox" id="shape-with-page-content-toggle" class="kc-visually-hidden"
+                            aria-label="Shape answers based on the page's contents">
+                        <label for="shape-with-page-content-toggle" class="icon-btn kc-icon-btn"
+                            title="Shape answers based on the page's contents"
+                            aria-label="Shape answers based on the page's contents">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                <polyline points="14 2 14 8 20 8"></polyline>
+                                <line x1="16" y1="13" x2="8" y2="13"></line>
+                                <line x1="16" y1="17" x2="8" y2="17"></line>
+                            </svg>
+                        </label>
+                        <a href="options.html" target="_blank" id="settings-link" class="icon-btn kc-icon-btn"
+                            title="Settings" aria-label="Settings">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path
+                                    d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z">
+                                </path>
+                                <circle cx="12" cy="12" r="3"></circle>
+                            </svg>
+                        </a>
+                        <button id="clear-chat-btn" class="icon-btn kc-icon-btn" title="Clear Chat"
+                            aria-label="Clear Chat">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M3 6h18"></path>
+                                <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
+                                <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
+                            </svg>
+                        </button>
+                    </div>
+                </header>
+
+                <!-- Council Mode Configuration -->
+                <div id="council-config" class="council-config hidden">
+                    <div class="council-config-header" id="council-config-header"
+                        style="cursor: pointer; display: flex; justify-content: space-between; align-items: center;">
+                        <h3>Council Configuration <span id="council-member-count"
+                                style="font-size: 0.8em; color: var(--text-color-secondary); font-weight: normal;">(0
+                                selected)</span></h3>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                            class="chevron-icon">
+                            <polyline points="6 9 12 15 18 9"></polyline>
+                        </svg>
+                    </div>
+                    <div class="council-config-body">
+                        <div class="form-group">
+                            <label>Council Members</label>
+                            <div id="council-members-list" class="checkbox-list"></div>
+                        </div>
+                        <div class="form-group">
+                            <label for="council-chairman">Chairman (Synthesizer)</label>
+                            <select id="council-chairman" class="kc-select"></select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Debate Mode Configuration -->
+                <div id="debate-config" class="council-config hidden collapsed">
+                    <div class="council-config-header" id="debate-config-header"
+                        style="cursor: pointer; display: flex; justify-content: space-between; align-items: center;">
+                        <h3>Debate Configuration <span id="debate-member-count"
+                                style="font-size: 0.8em; color: var(--text-color-secondary); font-weight: normal;">(0
+                                selected)</span></h3>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                            class="chevron-icon">
+                            <polyline points="6 9 12 15 18 9"></polyline>
+                        </svg>
+                    </div>
+                    <div class="council-config-body">
+                        <div class="form-group">
+                            <label for="debate-topic">Topic</label>
+                            <input type="text" id="debate-topic" class="kc-input" placeholder="Enter debate topic...">
+                        </div>
+                        <div class="form-group">
+                            <label>Debaters</label>
+                            <div id="debate-members-list" class="checkbox-list"></div>
+                        </div>
+                        <div class="form-group">
+                            <label for="debate-host">Host (Moderator)</label>
+                            <select id="debate-host" class="kc-select"></select>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="chat-area" role="log" aria-live="polite" aria-relevant="additions text"></div>
+
+                <div id="input-area" class="kc-stack">
+                    <div id="prompt-buttons-container" class="prompt-buttons-container kc-cluster kc-gap-2"></div>
+                    <div id="input-area-main" class="kc-cluster kc-gap-3">
+                        <button id="mic-btn" class="icon-btn kc-icon-btn" title="Voice Input" aria-label="Voice Input">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                                <line x1="12" y1="19" x2="12" y2="23"></line>
+                                <line x1="8" y1="23" x2="16" y2="23"></line>
+                            </svg>
+                        </button>
+                        <textarea id="user-input" class="kc-textarea" placeholder="Ask anything or type a prompt..."
+                            rows="1" aria-label="Message"></textarea>
+                        <button id="send-btn" class="primary kc-icon-btn" aria-label="Send message">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="m22 2-7 20-4-9-9-4Z"></path>
+                                <path d="M22 2 11 13"></path>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <script src="lib/purify.min.js"></script>
+    <script src="password-validator.js"></script>
+    <script src="input-validator.js"></script>
+    <script src="model-selector.js"></script>
+    <script src="chat-shared.js"></script>
+    <script src="debate-prompts.js"></script>
+    <script src="app.js"></script>
+    <script src="popup-audio-player.js"></script>
+</body>
+
+</html>

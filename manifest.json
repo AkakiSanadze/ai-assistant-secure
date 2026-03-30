@@ -1,0 +1,77 @@
+{
+  "manifest_version": 3,
+  "name": "AI Assistant",
+  "version": "1.0.0",
+  "description": "Connect to OpenAI-compatible AI models directly in your browser.",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "tabs",
+    "contextMenus",
+    "notifications",
+    "sidePanel",
+    "clipboardWrite",
+    "scripting",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "https://api.venice.ai/*",
+    "https://api.openai.com/*",
+    "https://api.anthropic.com/*",
+    "https://openrouter.ai/*",
+    "https://www.youtube.com/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; connect-src 'self' https://*; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'"
+  },
+  "action": {
+    "default_title": "AI Assistant",
+    "default_icon": {
+      "16": "images/icon16.png",
+      "48": "images/icon48.png",
+      "128": "images/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_page": "options.html",
+  "icons": {
+    "16": "images/icon16.png",
+    "48": "images/icon48.png",
+    "128": "images/icon128.png"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "lib/pdf.worker.min.js",
+        "lib/purify.min.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    },
+    {
+      "resources": [
+        "history.html",
+        "style.css",
+        "password-validator.js",
+        "input-validator.js",
+        "rate-limiter.js",
+        "debate.html",
+        "debate-controller.js",
+        "debate-ui.js",
+        "debate-prompts.js",
+        "debate-config.js",
+        "debate-storage.js",
+        "styles/debate.css"
+      ],
+      "matches": [
+        "chrome-extension://*/*"
+      ]
+    }
+  ]
+}

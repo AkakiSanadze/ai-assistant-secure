@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <!-- ფონი - მრგვალი ფორმა აჩრდილით -->
+  <g filter="url(#filter0_d)">
+    <circle cx="256" cy="256" r="230" fill="url(#paint0_linear)"/>
+  </g>
+  
+  <!-- AI-ს სიმბოლო - გეომეტრიული ფორმა -->
+  <path d="M334 180C334 169.507 342.507 161 353 161H389C399.493 161 408 169.507 408 180V332C408 342.493 399.493 351 389 351H353C342.507 351 334 342.493 334 332V180Z" fill="white"/>
+  <path d="M104 180C104 169.507 112.507 161 123 161H159C169.493 161 178 169.507 178 180V332C178 342.493 169.493 351 159 351H123C112.507 351 104 342.493 104 332V180Z" fill="white"/>
+  <path d="M160 246H352" stroke="white" stroke-width="24" stroke-linecap="round"/>
+  
+  <!-- გრადიენტები და ფილტრები -->
+  <defs>
+    <filter id="filter0_d" x="0" y="0" width="512" height="512" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+      <feOffset/>
+      <feGaussianBlur stdDeviation="13"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.0784314 0 0 0 0 0.0784314 0 0 0 0 0.0784314 0 0 0 0.18 0"/>
+      <feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow"/>
+      <feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow" result="shape"/>
+    </filter>
+    <linearGradient id="paint0_linear" x1="90" y1="90" x2="410" y2="410" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4F46E5"/>
+      <stop offset="0.5" stop-color="#7C3AED"/>
+      <stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+  </defs>
+</svg> 

@@ -1,0 +1,199 @@
+/* Buttons */
+.kc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: calc(var(--space-2) + 1px) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-sm);
+  transition: background var(--duration-medium) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), border-color var(--duration-medium) var(--ease-standard);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.kc-btn:hover {
+  background: var(--color-elev);
+}
+
+.kc-btn:active {
+  transform: translateY(0.5px);
+  box-shadow: none;
+}
+
+.kc-btn:disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.kc-btn--primary {
+  background: var(--color-primary);
+  color: var(--color-primary-contrast);
+  border-color: transparent;
+}
+
+.kc-btn--primary:hover {
+  background: var(--color-primary-hover);
+}
+
+.kc-btn--primary:active {
+  background: var(--color-primary-active);
+}
+
+.kc-btn--ghost {
+  background: transparent;
+  border-color: var(--color-border);
+}
+
+.kc-btn--danger {
+  background: var(--color-danger);
+  color: var(--color-primary-contrast);
+  border-color: transparent;
+}
+
+/* Icon button */
+.kc-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  transition: background var(--duration-medium) var(--ease-standard), border-color var(--duration-medium) var(--ease-standard);
+}
+
+.kc-icon-btn:hover {
+  background: var(--color-elev);
+}
+
+/* Form fields */
+.kc-field {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.kc-label {
+  font-size: var(--fs-2);
+  color: var(--color-text-muted);
+}
+
+.kc-input,
+.kc-select,
+.kc-textarea {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-sm);
+  outline: none;
+  transition: border-color var(--duration-medium) var(--ease-standard), box-shadow var(--duration-medium) var(--ease-standard), background var(--duration-medium) var(--ease-standard);
+}
+
+.kc-input::placeholder,
+.kc-textarea::placeholder {
+  color: var(--color-text-muted);
+}
+
+.kc-input:focus,
+.kc-select:focus,
+.kc-textarea:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary), transparent 80%);
+}
+
+/* Card */
+.kc-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Badge */
+.kc-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-elev);
+  border: 1px solid var(--color-border);
+  font-size: var(--fs-1);
+  color: var(--color-text);
+}
+
+/* --- Polish: icon alignment, sizing, focus visibility, microinteractions --- */
+.kc-btn {
+  line-height: 1.25;
+  min-height: 40px;
+  font-family: var(--font-heading);
+  font-weight: 500;
+}
+
+.kc-icon-btn {
+  width: 40px;
+  height: 40px;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Ensure icons align nicely inside buttons and icon buttons */
+.kc-btn svg,
+.kc-icon-btn svg,
+.kc-btn i,
+.kc-icon-btn i {
+  width: 1.25rem;
+  height: 1.25rem;
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+/* Enhanced focus visibility (non-intrusive) */
+.kc-btn:focus-visible,
+.kc-icon-btn:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary), transparent 80%);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Subtle hover/active microinteractions */
+.kc-btn--ghost:hover {
+  background: color-mix(in oklab, var(--color-primary), transparent 92%);
+  border-color: color-mix(in oklab, var(--color-primary), transparent 85%);
+}
+
+.kc-btn:active,
+.kc-icon-btn:active {
+  transform: scale(0.97);
+}
+
+/* Respect reduced motion for transitions */
+@media (prefers-reduced-motion: reduce) {
+
+  .kc-btn,
+  .kc-icon-btn {
+    transition: none !important;
+  }
+}
+
+/* Spinner utility for loading states */
+.kc-spinner {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  border: 2px solid color-mix(in oklab, var(--color-text-muted), transparent 70%);
+  border-top-color: var(--color-primary);
+  animation: kc-spin var(--duration-slow) linear infinite;
+}
+
+@keyframes kc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
