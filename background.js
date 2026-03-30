@@ -840,6 +840,10 @@ async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScra
         stream: true
     };
 
+    if (modelConfig.temperature !== undefined) apiRequestBody.temperature = modelConfig.temperature;
+    if (modelConfig.topP !== undefined) apiRequestBody.top_p = modelConfig.topP;
+    if (modelConfig.topK !== undefined) apiRequestBody.top_k = modelConfig.topK;
+
     if (modelConfig.serverEndpoint.includes('venice.ai')) {
         apiRequestBody.venice_parameters = {
             include_venice_system_prompt: false,
