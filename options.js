@@ -2,16 +2,17 @@
 
 document.addEventListener('DOMContentLoaded', async () => {
     // Import all modules
-    const { loadModels, handleModelFormSubmission } = await import('./model-manager.js');
+    const { loadModels, handleModelFormSubmission, setupModelFormInteractions, updateApiKeyRequirements } = await import('./model-manager.js');
     const { loadPrompts, handlePromptFormSubmission, exportPrompts, importPrompts, deleteAllPrompts } = await import('./prompt-manager.js');
     const { loadTtsModels, handleTtsModelFormSubmission } = await import('./tts-manager.js');
-    const { initializePasswordSection, handlePasswordFormSubmission } = await import('./password-manager.js');
+    const { initializePasswordSection, handlePasswordFormSubmission, handleResetMasterPassword } = await import('./password-manager.js');
     const { initializeModelDragDrop, initializePromptDragDrop, initializeTtsDragDrop } = await import('./drag-drop.js');
     const { exportModels, importModels, deleteAllModels, exportTtsModels, importTtsModels, deleteAllTtsModels } = await import('./export-import.js');
     const { renderActivityLog } = await import('./activity-manager.js');
 
     // Initialize app
     await loadModels();
+    setupModelFormInteractions();
     await loadPrompts();
     await loadTtsModels();
     await renderActivityLog();
@@ -50,6 +51,30 @@ document.addEventListener('DOMContentLoaded', async () => {
         modelForm.reset();
         const modelIdInput = document.getElementById('model-id');
         modelIdInput.value = '';
+
+        // Reset UI elements
+        const testBadge = document.getElementById('test-status-badge');
+        if (testBadge) testBadge.style.display = 'none';
+
+        const alertEl = document.getElementById('model-form-alert');
+        if (alertEl) {
+            alertEl.style.display = 'none';
+            alertEl.innerHTML = '';
+        }
+
+        document.querySelectorAll('.preset-chip').forEach(c => c.classList.remove('active'));
+
+        const apiKeyInput = document.getElementById('api-key');
+        if (apiKeyInput) apiKeyInput.type = 'password';
+        const showIcon = document.getElementById('eye-icon-show');
+        const hideIcon = document.getElementById('eye-icon-hide');
+        if (showIcon && hideIcon) {
+            showIcon.style.display = 'block';
+            hideIcon.style.display = 'none';
+        }
+
+        updateApiKeyRequirements('');
+
         const { autoResizeTextarea } = await import('./model-manager.js');
         autoResizeTextarea(document.getElementById('system-prompt'));
     });
@@ -58,6 +83,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         const modelFormContainer = document.getElementById('add-edit-model-form-container');
         modelFormContainer.classList.add('hidden');
         modelForm.reset();
+        const alertEl = document.getElementById('model-form-alert');
+        if (alertEl) alertEl.style.display = 'none';
+        const testBadge = document.getElementById('test-status-badge');
+        if (testBadge) testBadge.style.display = 'none';
     });
 
     modelForm.addEventListener('submit', handleModelFormSubmission);
@@ -93,7 +122,26 @@ document.addEventListener('DOMContentLoaded', async () => {
         ttsModelForm.reset();
         const ttsModelIdInput = document.getElementById('tts-model-id');
         ttsModelIdInput.value = '';
+        const { toggleProviderFields } = await import('./tts-manager.js');
+        toggleProviderFields('smart-reader-pro');
     });
+
+    const addSrpPresetBtn = document.getElementById('add-srp-preset-btn');
+    if (addSrpPresetBtn) {
+        addSrpPresetBtn.addEventListener('click', async () => {
+            const { addSmartReaderProPresets } = await import('./tts-manager.js');
+            await addSmartReaderProPresets();
+            await populateActiveTtsModelRadios();
+        });
+    }
+
+    const ttsProviderSelect = document.getElementById('tts-provider');
+    if (ttsProviderSelect) {
+        ttsProviderSelect.addEventListener('change', async (e) => {
+            const { toggleProviderFields } = await import('./tts-manager.js');
+            toggleProviderFields(e.target.value);
+        });
+    }
 
     cancelTtsEditBtn.addEventListener('click', () => {
         const ttsModelFormContainer = document.getElementById('add-edit-tts-model-form-container');
@@ -101,10 +149,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         ttsModelForm.reset();
     });
 
-    ttsModelForm.addEventListener('submit', handleTtsModelFormSubmission);
+    ttsModelForm.addEventListener('submit', async (e) => {
+        await handleTtsModelFormSubmission(e);
+        await populateActiveTtsModelRadios();
+    });
 
     // Password form
     passwordForm.addEventListener('submit', handlePasswordFormSubmission);
+    const resetPasswordBtn = document.getElementById('reset-password-btn');
+    if (resetPasswordBtn) {
+        resetPasswordBtn.addEventListener('click', handleResetMasterPassword);
+    }
 
     // Export/Import models
     exportBtn.addEventListener('click', exportModels);
@@ -229,11 +284,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const ratelimitTtsValue = document.getElementById('ratelimit-tts-value');
     const resetSecurityDefaultsBtn = document.getElementById('reset-security-defaults-btn');
     const enableSuggestedQuestions = document.getElementById('enable-suggested-questions');
+    const autoReadTts = document.getElementById('auto-read-tts');
 
     // Load general settings
-    chrome.storage.local.get(['ratelimitEnabled', 'ratelimitApiCalls', 'ratelimitGlobal', 'ratelimitWebsearch', 'ratelimitTts', 'enableSuggestedQuestions'], (data) => {
+    chrome.storage.local.get(['ratelimitEnabled', 'ratelimitApiCalls', 'ratelimitGlobal', 'ratelimitWebsearch', 'ratelimitTts', 'enableSuggestedQuestions', 'autoReadTts'], (data) => {
         if (ratelimitEnabled) ratelimitEnabled.checked = data.ratelimitEnabled !== false; // Default: enabled
         if (enableSuggestedQuestions) enableSuggestedQuestions.checked = data.enableSuggestedQuestions !== false; // Default: enabled
+        if (autoReadTts) autoReadTts.checked = !!data.autoReadTts;
 
         const apiCalls = data.ratelimitApiCalls || 20;
         const global = data.ratelimitGlobal || 100;
@@ -266,6 +323,19 @@ document.addEventListener('DOMContentLoaded', async () => {
             await chrome.storage.local.set({ enableSuggestedQuestions: e.target.checked });
         });
     }
+
+    if (autoReadTts) {
+        autoReadTts.addEventListener('change', async (e) => {
+            await chrome.storage.local.set({ autoReadTts: e.target.checked });
+        });
+    }
+
+    // Storage listener to sync autoReadTts if changed elsewhere
+    chrome.storage.onChanged.addListener((changes, namespace) => {
+        if (namespace === 'local' && changes.autoReadTts && autoReadTts) {
+            autoReadTts.checked = !!changes.autoReadTts.newValue;
+        }
+    });
 
     if (ratelimitApiCalls) {
         ratelimitApiCalls.addEventListener('input', async (e) => {

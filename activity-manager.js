@@ -63,8 +63,21 @@ async function exportActivityToCSV() {
     }
 
     const headers = ['Timestamp', 'Model', 'Prompt Tokens', 'Completion Tokens', 'Cost', 'Speed (tps)', 'Features', 'Finish Reason'];
+
+    /**
+     * Sanitize a string for safe CSV output.
+     * Prevents Formula Injection (CSV Injection) by prefixing dangerous
+     * leading characters with an apostrophe so Excel/Sheets won't
+     * interpret the cell as a formula.
+     */
+    function sanitizeCsvField(text) {
+        const str = String(text);
+        if (/^[=+\-@\t\r]/.test(str)) return "'" + str;
+        return str;
+    }
+
     const rows = filteredLog.map(item => {
-        const modelName = modelMap[item.modelId] || 'Unknown Model';
+        const modelName = sanitizeCsvField(modelMap[item.modelId] || 'Unknown Model');
         const timestamp = new Date(item.timestamp).toISOString();
         const features = [];
         if (item.webSearchUsed) features.push(`Web Search ($${(item.webSearchCost || 0).toFixed(4)})`);
@@ -78,7 +91,7 @@ async function exportActivityToCSV() {
             item.cost.toFixed(4),
             item.speed.toFixed(1),
             `"${featuresText}"`,
-            `"${item.finishReason}"`
+            `"${sanitizeCsvField(item.finishReason)}"`
         ].join(',');
     });
 

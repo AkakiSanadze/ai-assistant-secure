@@ -144,12 +144,14 @@ class CryptoUtils {
      * Encrypt API key
      */
     async encryptApiKey(apiKey) {
+        if (!this.masterPassword) {
+            throw new Error('Master password is required to encrypt API key');
+        }
         try {
             const encoder = new TextEncoder();
             const salt = this.generateSalt();
             const iv = this.generateIV();
 
-            // Always derive per-key using masterPassword + per-key salt for proper isolation
             const key = await this.deriveKey(this.masterPassword, salt);
 
             const encrypted = await crypto.subtle.encrypt(
@@ -176,6 +178,10 @@ class CryptoUtils {
             throw new Error('Cannot decrypt: key is not in the expected format or is corrupted.');
         }
 
+        if (!this.masterPassword) {
+            throw new Error('Master password is required to decrypt API key');
+        }
+
         try {
             const base64String = encryptedData.substring(this.prefix.length);
             const decoder = new TextDecoder();
@@ -189,7 +195,6 @@ class CryptoUtils {
             const iv = combined.slice(16, 28);
             const encrypted = combined.slice(28);
 
-            // Always use masterPassword + per-key salt for decryption
             const key = await this.deriveKey(this.masterPassword, salt);
 
             const decrypted = await crypto.subtle.decrypt(

@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="styles/utilities.css">
     <link rel="stylesheet" href="styles/sidepanel.css">
     <link rel="stylesheet" href="styles/popup-audio-player.css">
+    <link rel="stylesheet" href="styles/sota-ui.css">
 </head>
 
 <body>
@@ -24,6 +25,14 @@
         <header class="side-panel-header kc-cluster kc-gap-2">
             <select id="model-selector" class="kc-select" aria-label="Model"></select>
             <div class="header-actions kc-cluster kc-gap-2">
+                <button id="cmd-k-btn" class="icon-btn kc-icon-btn" title="Command Palette (Cmd+K)"
+                    aria-label="Command Palette">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                </button>
                 <button id="theme-toggle-btn" class="icon-btn kc-icon-btn" title="Toggle theme"
                     aria-label="Toggle theme">
                     <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
@@ -94,6 +103,20 @@
                         <polyline points="14 2 14 8 20 8"></polyline>
                         <line x1="16" y1="13" x2="8" y2="13"></line>
                         <line x1="16" y1="17" x2="8" y2="17"></line>
+                    </svg>
+                </label>
+
+                <!-- Auto-read responses with TTS toggle (icon switch in header) -->
+                <input type="checkbox" id="auto-read-tts-toggle" class="kc-visually-hidden"
+                    aria-label="Auto-read responses (TTS)">
+                <label for="auto-read-tts-toggle" class="icon-btn kc-icon-btn"
+                    title="Auto-read responses (TTS) / პასუხის ავტომატური წაკითხვა"
+                    aria-label="Auto-read responses (TTS)">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                     </svg>
                 </label>
                 <a href="options.html" target="_blank" id="settings-link" class="icon-btn kc-icon-btn" title="Settings"
@@ -199,6 +222,14 @@
                         <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
                         <line x1="12" y1="19" x2="12" y2="23"></line>
                         <line x1="8" y1="23" x2="16" y2="23"></line>
+                    </svg>
+                </button>
+                <button id="read-tab-btn" class="icon-btn kc-icon-btn" title="Analyze Current Webpage (DOM Reader)" aria-label="Analyze Current Webpage">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                        <polyline points="14 2 14 8 20 8"></polyline>
+                        <line x1="16" y1="13" x2="8" y2="13"></line>
+                        <line x1="16" y1="17" x2="8" y2="17"></line>
                     </svg>
                 </button>
                 <textarea id="user-input" class="kc-textarea" placeholder="Ask anything or type a prompt..." rows="1"

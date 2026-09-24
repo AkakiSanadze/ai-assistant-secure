@@ -122,11 +122,15 @@
                                 class="kc-input" aria-label="Font size">
                         </div>
                     </div>
-                    <div class="checkbox-list" style="margin-top: var(--space-3);">
+                    <div class="checkbox-list" style="margin-top: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2);">
                         <label class="checkbox-label">
                             <input type="checkbox" id="enable-suggested-questions" name="enableSuggestedQuestions"
                                 checked>
                             <span class="checkbox-text">Enable Suggested Questions</span>
+                        </label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="auto-read-tts" name="autoReadTts">
+                            <span class="checkbox-text">Enable Auto-Read Responses with TTS (ავტომატური წაკითხვა)</span>
                         </label>
                     </div>
                 </div>
@@ -231,6 +235,9 @@
                             <button type="submit" id="update-password-btn" class="kc-btn kc-btn--primary">
                                 Set/Update Password
                             </button>
+                            <button type="button" id="reset-password-btn" class="kc-btn kc-btn--danger kc-btn--ghost" title="Clear forgotten master password and remove saved API keys">
+                                Reset Master Password
+                            </button>
                         </div>
                     </form>
                     <p id="password-status" class="kc-text-sm kc-text-muted" role="status" aria-live="polite"></p>
@@ -317,15 +324,20 @@
                 <div id="tts-models-list" class="kc-stack kc-gap-2" style="margin-bottom: var(--space-3);">
                     <!-- Saved TTS models will be listed here -->
                 </div>
-                <button id="add-tts-model-btn" class="kc-btn kc-btn--primary" style="width: fit-content;">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
-                        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                        aria-hidden="true">
-                        <path d="M12 5v14"></path>
-                        <path d="M5 12h14"></path>
-                    </svg>
-                    Add New TTS Model
-                </button>
+                <div class="kc-cluster kc-gap-2">
+                    <button id="add-tts-model-btn" class="kc-btn kc-btn--primary" style="width: fit-content;">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                            aria-hidden="true">
+                            <path d="M12 5v14"></path>
+                            <path d="M5 12h14"></path>
+                        </svg>
+                        Add New TTS Model
+                    </button>
+                    <button id="add-srp-preset-btn" class="kc-btn kc-btn--secondary" type="button" style="width: fit-content;" title="დაამატეთ Smart Reader Pro ქართული ნეირონული ხმები (ეკა და გიორგი)">
+                        🇬🇪 Add Smart Reader Pro Voices (ეკა / გიორგი)
+                    </button>
+                </div>
 
                 <div id="active-tts-model-section" class="kc-stack kc-gap-2" style="margin-top: var(--space-4);">
                     <h3>Active TTS Model</h3>
@@ -382,41 +394,120 @@
                     </svg>
                     Add New Model
                 </h2>
+                <div id="model-form-alert" class="form-inline-alert"></div>
                 <form id="model-form" class="kc-stack kc-gap-3">
                     <input type="hidden" id="model-id" name="model-id">
 
-                    <div class="kc-field">
-                        <label for="label" class="kc-label">Label*:</label>
-                        <input type="text" id="label" name="label" required class="kc-input">
+                    <!-- Provider Presets -->
+                    <div class="kc-field kc-field--full">
+                        <label class="kc-label" style="margin-bottom: 6px;">Quick Provider Presets:</label>
+                        <div class="provider-presets-bar" id="provider-presets-bar">
+                            <button type="button" class="preset-chip" data-provider="lm-studio">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 9 6 6m0-6-6 6"/></svg>
+                                LM Studio (Local)
+                            </button>
+                            <button type="button" class="preset-chip" data-provider="ollama">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/></svg>
+                                Ollama (Local)
+                            </button>
+                            <button type="button" class="preset-chip" data-provider="openai">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3z"/></svg>
+                                OpenAI
+                            </button>
+                            <button type="button" class="preset-chip" data-provider="openrouter">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+                                OpenRouter
+                            </button>
+                            <button type="button" class="preset-chip" data-provider="venice">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                                Venice AI
+                            </button>
+                            <button type="button" class="preset-chip" data-provider="groq">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                                Groq
+                            </button>
+                            <button type="button" class="preset-chip" data-provider="custom">
+                                Custom
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 1. Connection & Model -->
+                    <div class="kc-field--full form-section-title">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                        1. Connection & Model Identification
                     </div>
 
                     <div class="kc-field">
-                        <label for="model-request-name" class="kc-label">Model Request Name*:</label>
-                        <input type="text" id="model-request-name" name="modelRequestName" required class="kc-input">
+                        <label for="label" class="kc-label">Label*:</label>
+                        <input type="text" id="label" name="label" required class="kc-input" placeholder="e.g. LM Studio - Qwen 2.5">
                     </div>
 
                     <div class="kc-field">
                         <label for="server-endpoint" class="kc-label">Server Endpoint*:</label>
                         <input type="url" id="server-endpoint" name="serverEndpoint" required
-                            placeholder="https://api.example.com/v1/chat/completions" class="kc-input">
+                            placeholder="http://localhost:1234/v1/chat/completions" class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="api-key" class="kc-label" id="api-key-label">API Key*:</label>
+                        <div class="password-field-wrapper">
+                            <input type="password" id="api-key" name="apiKey" class="kc-input" placeholder="Enter API Key (Optional for LM Studio / Ollama)">
+                            <button type="button" id="toggle-api-key-btn" class="toggle-password-btn" aria-label="Toggle API Key visibility" title="Show/Hide API Key">
+                                <svg id="eye-icon-show" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                                <svg id="eye-icon-hide" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><path d="m9.88 9.88 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
+                            </button>
+                        </div>
+                        <span class="kc-text-xs kc-text-muted" id="api-key-hint">Optional for local servers (LM Studio, Ollama).</span>
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="model-request-name" class="kc-label">Model Request Name*:</label>
+                        <div class="input-with-action">
+                            <input type="text" id="model-request-name" name="modelRequestName" required class="kc-input" list="models-datalist" placeholder="e.g. qwen2.5-7b-instruct">
+                            <button type="button" id="fetch-models-btn" class="kc-btn kc-btn--secondary" style="white-space: nowrap; padding: 6px 12px; font-size: 0.85em;" title="Auto-detect models from server">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/></svg>
+                                Fetch Models
+                            </button>
+                        </div>
+                        <datalist id="models-datalist"></datalist>
+                    </div>
+
+                    <div class="kc-field--full" style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                        <button type="button" id="test-connection-btn" class="kc-btn kc-btn--secondary" style="font-size: 0.85em;">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                            Test Connection
+                        </button>
+                        <div id="test-status-badge" class="test-status-badge" style="display:none;"></div>
+                    </div>
+
+                    <!-- 2. Parameters -->
+                    <div class="kc-field--full form-section-title">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+                        2. Model Parameters
                     </div>
 
                     <div class="kc-field">
                         <label for="context-size" class="kc-label">Context Size:</label>
-                        <input type="number" id="context-size" name="contextSize" placeholder="262144" class="kc-input">
+                        <input type="number" id="context-size" name="contextSize" placeholder="131072" class="kc-input">
+                        <div class="quick-chips-row">
+                            <button type="button" class="chip-mini" data-context="8192">8K</button>
+                            <button type="button" class="chip-mini" data-context="32768">32K</button>
+                            <button type="button" class="chip-mini" data-context="131072">128K</button>
+                            <button type="button" class="chip-mini" data-context="262144">256K</button>
+                            <button type="button" class="chip-mini" data-context="1000000">1M</button>
+                        </div>
                     </div>
 
                     <div class="kc-field">
-                        <label for="prompt-token-cost" class="kc-label">Prompt Token Cost (per 1M tokens):</label>
-                        <input type="number" id="prompt-token-cost" name="promptTokenCost" placeholder="0.20"
-                            step="0.01" class="kc-input">
-                    </div>
-
-                    <div class="kc-field">
-                        <label for="completion-token-cost" class="kc-label">Completion Token Cost (per 1M
-                            tokens):</label>
-                        <input type="number" id="completion-token-cost" name="completionTokenCost" placeholder="0.50"
-                            step="0.01" class="kc-input">
+                        <label for="max-completion-tokens" class="kc-label">Max Output Tokens:</label>
+                        <input type="number" id="max-completion-tokens" name="maxCompletionTokens" placeholder="e.g. 4096 (Default)" min="1" class="kc-input">
+                        <div class="quick-chips-row">
+                            <button type="button" class="chip-mini" data-max-tokens="2048">2K</button>
+                            <button type="button" class="chip-mini" data-max-tokens="4096">4K</button>
+                            <button type="button" class="chip-mini" data-max-tokens="8192">8K</button>
+                            <button type="button" class="chip-mini" data-max-tokens="16384">16K</button>
+                        </div>
                     </div>
 
                     <div class="kc-field">
@@ -437,28 +528,23 @@
                             class="kc-input">
                     </div>
 
-                    <div class="kc-field">
-                        <label for="api-key" class="kc-label">API Key*:</label>
-                        <input type="password" id="api-key" name="apiKey" required class="kc-input">
-                    </div>
-
-                    <div class="kc-field" style="grid-column: 1 / -1;">
-                        <label for="system-prompt" class="kc-label">System Prompt:</label>
-                        <textarea id="system-prompt" name="systemPrompt" rows="4"
-                            placeholder="You are a helpful AI assistant..." class="kc-textarea"></textarea>
+                    <!-- 3. Capabilities -->
+                    <div class="kc-field--full form-section-title">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                        3. Capabilities & Features
                     </div>
 
                     <div class="checkbox-wrapper kc-field">
                         <label for="vision-support" class="checkbox-label">
                             <input type="checkbox" id="vision-support" name="visionSupport">
-                            <span class="checkbox-text">Vision Support</span>
+                            <span class="checkbox-text">Vision Support (Images / Screenshots)</span>
                         </label>
                     </div>
 
                     <div class="checkbox-wrapper kc-field">
                         <label for="think-support" class="checkbox-label">
                             <input type="checkbox" id="think-support" name="thinkSupport">
-                            <span class="checkbox-text">Think Function Support</span>
+                            <span class="checkbox-text">Think Function Support (Reasoning / &lt;think&gt;)</span>
                         </label>
                     </div>
 
@@ -476,6 +562,31 @@
                         </label>
                     </div>
 
+                    <div class="checkbox-wrapper kc-field">
+                        <label for="is-default" class="checkbox-label">
+                            <input type="checkbox" id="is-default" name="isDefault">
+                            <span class="checkbox-text">Set as Default Model</span>
+                        </label>
+                    </div>
+
+                    <!-- 4. Pricing & Token Costs -->
+                    <div class="kc-field--full form-section-title">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" x2="12" y1="2" y2="22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                        4. Pricing & Token Costs
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="prompt-token-cost" class="kc-label">Prompt Token Cost (per 1M tokens, $):</label>
+                        <input type="number" id="prompt-token-cost" name="promptTokenCost" placeholder="0.20 (0 for Local)"
+                            step="0.0001" min="0" class="kc-input">
+                    </div>
+
+                    <div class="kc-field">
+                        <label for="completion-token-cost" class="kc-label">Completion Token Cost (per 1M tokens, $):</label>
+                        <input type="number" id="completion-token-cost" name="completionTokenCost" placeholder="0.50 (0 for Local)"
+                            step="0.0001" min="0" class="kc-input">
+                    </div>
+
                     <div class="kc-field">
                         <label for="webSearchPrice" class="kc-label">Web Search Price (per 1K calls, $):</label>
                         <input type="number" id="webSearchPrice" name="webSearchPrice" placeholder="10.00" step="0.01"
@@ -488,14 +599,19 @@
                             step="0.01" min="0" class="kc-input">
                     </div>
 
-                    <div class="checkbox-wrapper kc-field">
-                        <label for="is-default" class="checkbox-label">
-                            <input type="checkbox" id="is-default" name="isDefault">
-                            <span class="checkbox-text">Set as Default Model</span>
-                        </label>
+                    <!-- 5. System Prompt -->
+                    <div class="kc-field--full form-section-title">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                        5. System Prompt
                     </div>
 
-                    <div class="form-actions kc-cluster kc-gap-2">
+                    <div class="kc-field kc-field--full">
+                        <label for="system-prompt" class="kc-label">System Prompt:</label>
+                        <textarea id="system-prompt" name="systemPrompt" rows="4"
+                            placeholder="You are a helpful AI assistant..." class="kc-textarea"></textarea>
+                    </div>
+
+                    <div class="form-actions kc-cluster kc-gap-2 kc-field--full" style="margin-top: 8px;">
                         <button type="submit" id="save-model-btn" class="kc-btn kc-btn--primary">
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
                                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
@@ -567,31 +683,49 @@
                     <input type="hidden" id="tts-model-id" name="tts-model-id">
 
                     <div class="kc-field">
+                        <label for="tts-provider" class="kc-label">Provider / ტიპი:</label>
+                        <select id="tts-provider" name="tts-provider" class="kc-select">
+                            <option value="smart-reader-pro">Smart Reader Pro (🇬🇪 ქართული ნეირონული ხმები - უფასო)</option>
+                            <option value="openai">OpenAI-Compatible (Venice / Kokoro / OpenAI - API Key-ით)</option>
+                        </select>
+                    </div>
+
+                    <div class="kc-field">
                         <label for="tts-label" class="kc-label">Label*:</label>
-                        <input type="text" id="tts-label" name="tts-label" required class="kc-input">
+                        <input type="text" id="tts-label" name="tts-label" required class="kc-input" placeholder="მაგ. Smart Reader Pro - ეკა">
                     </div>
 
                     <div class="kc-field">
                         <label for="tts-server-endpoint" class="kc-label">Server Endpoint*:</label>
                         <input type="url" id="tts-server-endpoint" name="tts-serverEndpoint" required
-                            placeholder="https://api.venice.ai" class="kc-input">
+                            placeholder="https://smart-reader-pro.vercel.app/api/tts" class="kc-input">
                     </div>
 
-                    <div class="kc-field">
-                        <label for="tts-api-key" class="kc-label">API Key*:</label>
-                        <input type="password" id="tts-api-key" name="tts-apiKey" required class="kc-input">
+                    <div class="kc-field" id="tts-api-key-container">
+                        <label for="tts-api-key" class="kc-label">API Key<span id="tts-api-key-required-star">*</span>:</label>
+                        <input type="password" id="tts-api-key" name="tts-apiKey" class="kc-input">
+                        <small id="tts-api-key-helper" style="display: none; color: var(--color-success, #10b981); margin-top: 4px;">✓ Smart Reader Pro-სთვის API Key არ არის საჭირო (სრულიად უფასოა).</small>
                     </div>
 
                     <div class="kc-field">
                         <label for="tts-default-voice" class="kc-label">Default Voice:</label>
                         <input type="text" id="tts-default-voice" name="tts-defaultVoice" required class="kc-input"
-                            placeholder="af_sky">
+                            list="tts-voice-suggestions" placeholder="ka-GE-EkaNeural">
+                        <datalist id="tts-voice-suggestions">
+                            <option value="auto">🌐 auto (ავტომატური ენა: ქართული, English, Русский)</option>
+                            <option value="ka-GE-EkaNeural">🇬🇪 ეკა (ქართული, ნეირონული - ქალი)</option>
+                            <option value="ka-GE-GiorgiNeural">🇬🇪 გიორგი (ქართული, ნეირონული - კაცი)</option>
+                            <option value="en-US-JennyNeural">🇺🇸 Jenny (English US)</option>
+                            <option value="en-US-GuyNeural">🇺🇸 Guy (English US)</option>
+                            <option value="ru-RU-SvetlanaNeural">🇷🇺 Светлана (Russian)</option>
+                            <option value="af_sky">af_sky (Kokoro)</option>
+                        </datalist>
                     </div>
 
                     <div class="kc-field">
                         <label for="tts-model" class="kc-label">Model:</label>
                         <input type="text" id="tts-model" name="tts-model" required class="kc-input"
-                            placeholder="tts-kokoro">
+                            placeholder="edge-tts">
                     </div>
 
                     <div class="kc-field">

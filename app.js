@@ -18,6 +18,7 @@ document.addEventListener('DOMContentLoaded', () => {
             themeToggleButton: 'theme-toggle-btn',
             closeSidepanelBtn: 'close-sidepanel-btn',
             shapeWithPageContentToggle: 'shape-with-page-content-toggle',
+            autoReadTtsToggle: 'auto-read-tts-toggle',
             webSearchToggle: 'web-search-toggle',
             historyBtn: 'history-btn', // Kept for compatibility, though we might hide it
             openSidepanelBtn: 'open-sidepanel-btn',
@@ -36,7 +37,9 @@ document.addEventListener('DOMContentLoaded', () => {
             debateMembers: 'debate-members-list',
             debateHost: 'debate-host',
             debateTopic: 'debate-topic',
-            debateMemberCount: 'debate-member-count'
+            debateMemberCount: 'debate-member-count',
+            readTabBtn: 'read-tab-btn',
+            cmdKBtn: 'cmd-k-btn'
         }
     };
 

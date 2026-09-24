@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AI Assistant",
-  "version": "1.0.0",
+  "version": "2.3.1",
   "description": "Connect to OpenAI-compatible AI models directly in your browser.",
   "permissions": [
     "storage",
@@ -19,10 +19,16 @@
     "https://api.openai.com/*",
     "https://api.anthropic.com/*",
     "https://openrouter.ai/*",
-    "https://www.youtube.com/*"
+    "https://www.youtube.com/*",
+    "http://116.203.146.96:11434/*",
+    "http://localhost:11434/*",
+    "http://127.0.0.1:11434/*",
+    "http://localhost:1234/*",
+    "http://127.0.0.1:1234/*",
+    "https://*/*"
   ],
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; connect-src 'self' https://*; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'"
+    "extension_pages": "default-src 'self'; script-src 'self'; connect-src 'self' https://* http://localhost:11434 http://127.0.0.1:11434 http://116.203.146.96:11434 http://localhost:1234 http://127.0.0.1:1234; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'"
   },
   "action": {
     "default_title": "AI Assistant",
@@ -33,7 +39,8 @@
     }
   },
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "type": "module"
   },
   "options_page": "options.html",
   "icons": {
@@ -67,7 +74,10 @@
         "debate-prompts.js",
         "debate-config.js",
         "debate-storage.js",
-        "styles/debate.css"
+        "styles/debate.css",
+        "styles/sota-ui.css",
+        "src/ui/command-palette.js",
+        "src/ui/markdown-renderer.js"
       ],
       "matches": [
         "chrome-extension://*/*"

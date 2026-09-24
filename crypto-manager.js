@@ -8,11 +8,15 @@ async function initializeCrypto(password) {
         cryptoUtils = new CryptoUtils(password);
         console.log("CryptoUtils initialized.");
         try {
-            await chrome.storage.session.set({ masterPassword: password });
-            // Cleanup old experimental plan key
-            await chrome.storage.session.remove('derivedKeyMaterial');
+            // Store derived key material instead of plaintext password for security.
+            // If an XSS vulnerability is exploited, attackers cannot recover the
+            // original password from the derived key material.
+            const keyMaterial = await cryptoUtils.exportDerivedKeyMaterial();
+            await chrome.storage.session.set({ derivedKeyMaterial: keyMaterial });
+            // Clean up any legacy plaintext password storage
+            await chrome.storage.session.remove('masterPassword');
         } catch (e) {
-            console.error('Failed to save to session storage:', e);
+            console.error('Failed to save derived key material to session storage:', e);
         }
         return true;
     }
@@ -22,11 +26,29 @@ async function initializeCrypto(password) {
 async function getCryptoUtils() {
     if (cryptoUtils) return cryptoUtils;
 
-    // Check session storage
-    const result = await chrome.storage.session.get('masterPassword');
-    if (result.masterPassword) {
-        console.log("Restoring master password from session storage.");
-        cryptoUtils = new CryptoUtils(result.masterPassword);
+    // Try to restore from derived key material (secure approach)
+    const result = await chrome.storage.session.get('derivedKeyMaterial');
+    if (result.derivedKeyMaterial) {
+        console.log("Restoring CryptoUtils from derived key material.");
+        cryptoUtils = new CryptoUtils('');
+        await cryptoUtils.initFromKeyMaterial(result.derivedKeyMaterial);
+        return cryptoUtils;
+    }
+
+    // Legacy fallback: check for plaintext password (migrate on next login)
+    const legacy = await chrome.storage.session.get('masterPassword');
+    if (legacy.masterPassword) {
+        console.log("Migrating from legacy plaintext password storage.");
+        cryptoUtils = new CryptoUtils(legacy.masterPassword);
+        // Migrate: replace plaintext with derived key material
+        try {
+            const keyMaterial = await cryptoUtils.exportDerivedKeyMaterial();
+            await chrome.storage.session.set({ derivedKeyMaterial: keyMaterial });
+            await chrome.storage.session.remove('masterPassword');
+            console.log("Migration to derived key material complete.");
+        } catch (e) {
+            console.error('Migration failed, keeping legacy storage:', e);
+        }
         return cryptoUtils;
     }
 

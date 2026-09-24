@@ -36,8 +36,9 @@ async function handlePasswordFormSubmission(event) {
         return;
     }
 
-    const storage = await chrome.storage.local.get(['masterPasswordHash', 'models']);
+    const storage = await chrome.storage.local.get(['masterPasswordHash', 'models', 'ttsModels']);
     const modelsToUpdate = storage.models || [];
+    const ttsModelsToUpdate = storage.ttsModels || [];
     const isChanging = !!storage.masterPasswordHash;
 
     try {
@@ -68,6 +69,13 @@ async function handlePasswordFormSubmission(event) {
                 }
             }
 
+            for (const model of ttsModelsToUpdate) {
+                if (model.apiKey && oldCrypto.isEncrypted(model.apiKey)) {
+                    const decryptedApiKey = await oldCrypto.decryptApiKey(model.apiKey);
+                    model.apiKey = await newCrypto.encryptApiKey(decryptedApiKey);
+                }
+            }
+
         } else {
             // Setting password for the first time
             const newCrypto = new window.CryptoUtils(newPassword);
@@ -77,15 +85,34 @@ async function handlePasswordFormSubmission(event) {
                     model.apiKey = await newCrypto.encryptApiKey(model.apiKey);
                 }
             }
+            for (const model of ttsModelsToUpdate) {
+                if (model.apiKey && !newCrypto.isEncrypted(model.apiKey)) {
+                    model.apiKey = await newCrypto.encryptApiKey(model.apiKey);
+                }
+            }
         }
 
-        // Save the updated models
-        await chrome.storage.local.set({ models: modelsToUpdate });
+        // Save the updated models and TTS models
+        await chrome.storage.local.set({ models: modelsToUpdate, ttsModels: ttsModelsToUpdate });
 
         // Save the new password hash using salted PBKDF2 (replaces any legacy SHA-256 hash)
         const finalCrypto = new window.CryptoUtils(newPassword);
         const newMasterPasswordHash = await finalCrypto.hashPassword(newPassword);
         await chrome.storage.local.set({ masterPasswordHash: newMasterPasswordHash });
+
+        // Synchronize active session storage and background
+        try {
+            await chrome.storage.session.set({
+                masterPassword: newPassword,
+                sessionMasterPassword: newPassword
+            });
+            await chrome.runtime.sendMessage({
+                type: 'SET_MASTER_PASSWORD',
+                payload: { password: newPassword }
+            });
+        } catch (syncErr) {
+            console.warn('Failed to sync updated master password to session/background:', syncErr);
+        }
 
         alert('Master password has been successfully updated!');
         const passwordForm = document.getElementById('password-management-form');
@@ -98,4 +125,44 @@ async function handlePasswordFormSubmission(event) {
     }
 }
 
-export { initializePasswordSection, handlePasswordFormSubmission };
+// Reset master password if forgotten (clears encrypted API keys, preserves all model configs)
+async function handleResetMasterPassword() {
+    const confirmed = confirm(
+        "⚠️ RESET MASTER PASSWORD WARNING ⚠️\n\n" +
+        "If you forgot your master password, you can reset it.\n\n" +
+        "IMPORTANT:\n" +
+        "• All saved API keys will be cleared (they cannot be decrypted without the old password).\n" +
+        "• All your model configurations, endpoints, settings, and prompts are fully preserved.\n" +
+        "• You will be able to set a new password and re-enter your API keys.\n\n" +
+        "Do you want to proceed with resetting your master password?"
+    );
+    if (!confirmed) return;
+
+    try {
+        const storage = await chrome.storage.local.get(['models', 'ttsModels']);
+        const models = (storage.models || []).map(m => ({ ...m, apiKey: '' }));
+        const ttsModels = (storage.ttsModels || []).map(m => ({ ...m, apiKey: '' }));
+
+        await chrome.storage.local.set({ models, ttsModels });
+        await chrome.storage.local.remove('masterPasswordHash');
+        await chrome.storage.session.remove(['masterPassword', 'sessionMasterPassword', 'derivedKeyMaterial']);
+
+        try {
+            await chrome.runtime.sendMessage({ type: 'LOCK_SESSION' });
+        } catch (e) {}
+
+        alert('✅ Master password reset. All encrypted API keys have been cleared. You can now set a new password and re-enter your API keys.');
+        const passwordForm = document.getElementById('password-management-form');
+        if (passwordForm) passwordForm.reset();
+        await initializePasswordSection();
+
+        // Refresh model list in UI
+        const { loadModels } = await import('./model-manager.js');
+        await loadModels();
+    } catch (err) {
+        console.error('Error resetting master password:', err);
+        alert('Failed to reset master password: ' + err.message);
+    }
+}
+
+export { initializePasswordSection, handlePasswordFormSubmission, handleResetMasterPassword };

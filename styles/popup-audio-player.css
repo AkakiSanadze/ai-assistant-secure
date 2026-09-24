@@ -1,102 +1,757 @@
-/* styles/popup-audio-player.css */
+/* ==========================================================================
+   SOTA TTS Audio Player UI - Modern Glassmorphic Audio Suite
+   Supports Floating Dock, Mini Dynamic Island, and Expanded Studio Drawer.
+   ========================================================================== */
 
-.audio-player-popup-overlay {
+/* ── Container & Docked Mode ────────────────────────────────────────────── */
+.sota-audio-player {
     position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background-color: rgba(0, 0, 0, 0.5);
+    bottom: 84px;
+    left: 14px;
+    right: 14px;
+    margin: 0 auto;
+    max-width: 680px;
+    background: var(--glass-bg, rgba(255, 255, 255, 0.85));
+    backdrop-filter: blur(var(--glass-blur, 16px));
+    -webkit-backdrop-filter: blur(var(--glass-blur, 16px));
+    border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.25));
+    border-radius: var(--radius-lg, 18px);
+    box-shadow: var(--shadow-premium, 0 16px 36px -6px rgba(0, 0, 0, 0.25));
+    color: var(--color-text, #1e293b);
+    font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+    z-index: 990;
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    box-sizing: border-box;
+    user-select: none;
+    overflow: visible;
+    animation: sotaPlayerSlideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes sotaPlayerSlideUp {
+    from {
+        opacity: 0;
+        transform: translateY(24px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+/* Dark mode adjustment fallback */
+:root[data-theme="dark"] .sota-audio-player {
+    background: var(--glass-bg, rgba(22, 27, 34, 0.85));
+    border-color: var(--glass-border, rgba(255, 255, 255, 0.12));
+    box-shadow: 0 20px 40px -8px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+/* ── Main Dock Bar Layout ───────────────────────────────────────────────── */
+.sota-player-bar {
     display: flex;
-    justify-content: center;
     align-items: center;
-    z-index: 1001;
+    gap: 12px;
+    padding: 10px 16px;
+    min-height: 58px;
+    position: relative;
 }
 
-.audio-player-popup {
-    background-color: var(--color-surface, #fff);
-    color: var(--color-text, #000);
-    border-radius: 12px;
-    padding: 20px;
-    width: 90%;
-    max-width: 400px;
-    box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
-}
-
-.audio-player-popup .header {
+/* ── Track Info (Left) ──────────────────────────────────────────────────── */
+.sota-track-info {
     display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 15px;
-}
-
-.audio-player-popup .header h3 {
-    margin: 0;
-    font-size: 1.2em;
-}
-
-.audio-player-popup .close-btn {
-    background: none;
-    border: none;
-    font-size: 24px;
-    cursor: pointer;
-    color: var(--color-text-muted, #888);
-}
-
-.audio-player-popup .controls {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 15px;
-    margin-bottom: 15px;
-}
-
-.audio-player-popup .progress-bar {
-    width: 100%;
-    height: 8px;
-    background-color: var(--color-border, #ccc);
-    border-radius: 4px;
-    cursor: pointer;
-    margin-bottom: 10px;
-}
-
-.audio-player-popup .progress {
-    height: 100%;
-    background-color: var(--color-primary, #007bff);
-    border-radius: 4px;
-    width: 0;
-}
-
-.audio-player-popup .time-display {
-    text-align: center;
-    margin-bottom: 15px;
-    font-size: 0.9em;
-    color: var(--color-text-muted, #888);
-}
-
-.audio-player-popup .speed-control {
-    display: flex;
-    justify-content: center;
     align-items: center;
     gap: 10px;
+    min-width: 130px;
+    max-width: 180px;
+    flex-shrink: 0;
 }
 
-.audio-player-popup .speed-display {
-    font-size: 1em;
-    font-weight: bold;
-    min-width: 50px;
+.sota-track-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: var(--radius-md, 10px);
+    background: linear-gradient(135deg, var(--color-primary, #3b82f6), var(--color-accent, #8b5cf6));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    flex-shrink: 0;
+    box-shadow: 0 4px 12px -2px rgba(59, 130, 246, 0.4);
+    position: relative;
+    cursor: pointer;
+    transition: transform 0.2s ease;
+}
+
+.sota-track-avatar:hover {
+    transform: scale(1.05);
+}
+
+/* Animated Soundwave in avatar */
+.sota-avatar-wave {
+    display: flex;
+    align-items: flex-end;
+    gap: 2.5px;
+    height: 16px;
+}
+
+.sota-avatar-wave span {
+    width: 2.5px;
+    background: #ffffff;
+    border-radius: 1px;
+    height: 4px;
+    transition: height 0.15s ease;
+}
+
+.sota-audio-player.is-playing .sota-avatar-wave span:nth-child(1) {
+    animation: sotaWave 0.8s ease-in-out infinite alternate;
+}
+.sota-audio-player.is-playing .sota-avatar-wave span:nth-child(2) {
+    animation: sotaWave 0.9s ease-in-out 0.2s infinite alternate;
+}
+.sota-audio-player.is-playing .sota-avatar-wave span:nth-child(3) {
+    animation: sotaWave 0.7s ease-in-out 0.4s infinite alternate;
+}
+.sota-audio-player.is-playing .sota-avatar-wave span:nth-child(4) {
+    animation: sotaWave 1s ease-in-out 0.1s infinite alternate;
+}
+
+@keyframes sotaWave {
+    0% { height: 4px; }
+    50% { height: 16px; }
+    100% { height: 8px; }
+}
+
+.sota-track-details {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.sota-track-title {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.3;
+}
+
+.sota-track-meta {
+    font-size: 11px;
+    color: var(--color-text-muted, #64748b);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sota-chunk-badge {
+    background: rgba(59, 130, 246, 0.14);
+    color: var(--color-primary, #3b82f6);
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 600;
+}
+
+/* ── Center Controls & Scrubber ─────────────────────────────────────────── */
+.sota-center-section {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    flex-grow: 1;
+    min-width: 0;
+}
+
+.sota-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.sota-btn {
+    background: transparent;
+    border: none;
+    color: var(--color-text, inherit);
+    cursor: pointer;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+    transition: all 0.18s ease;
+    outline: none;
+}
+
+.sota-btn:hover {
+    background: rgba(125, 125, 125, 0.12);
+    color: var(--color-primary, #3b82f6);
+    transform: scale(1.08);
+}
+
+.sota-btn:active {
+    transform: scale(0.95);
+}
+
+.sota-play-btn {
+    width: 38px;
+    height: 38px;
+    background: var(--color-primary, #3b82f6);
+    color: #ffffff !important;
+    box-shadow: 0 4px 14px -2px rgba(59, 130, 246, 0.5);
+}
+
+.sota-play-btn:hover {
+    background: var(--color-primary-hover, #2563eb);
+    box-shadow: 0 6px 18px -1px rgba(59, 130, 246, 0.65);
+    transform: scale(1.1);
+}
+
+.sota-skip-btn {
+    width: 30px;
+    height: 30px;
+    color: var(--color-text-muted, #64748b);
+}
+
+/* ── Timeline & Scrubber ────────────────────────────────────────────────── */
+.sota-timeline-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+}
+
+.sota-time-current,
+.sota-time-total {
+    font-size: 11px;
+    font-family: var(--font-mono, monospace);
+    color: var(--color-text-muted, #64748b);
+    min-width: 36px;
     text-align: center;
 }
 
-.audio-player-popup .speed-down-btn,
-.audio-player-popup .speed-up-btn {
-    font-size: 1.2em;
-    font-weight: bold;
-    padding: 5px 10px;
-    border-radius: 50%;
-    width: 30px;
-    height: 30px;
+.sota-scrubber-container {
+    flex-grow: 1;
+    height: 18px;
     display: flex;
-    justify-content: center;
     align-items: center;
+    position: relative;
+    cursor: pointer;
+}
+
+.sota-scrubber-track {
+    width: 100%;
+    height: 5px;
+    border-radius: 4px;
+    background: rgba(125, 125, 125, 0.2);
+    position: relative;
+    overflow: visible;
+    transition: height 0.15s ease;
+}
+
+.sota-scrubber-container:hover .sota-scrubber-track {
+    height: 7px;
+}
+
+.sota-scrubber-buffered {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    background: rgba(125, 125, 125, 0.35);
+    border-radius: 4px;
+    width: 0%;
+}
+
+.sota-scrubber-progress {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    background: linear-gradient(90deg, var(--color-primary, #3b82f6), var(--color-accent, #8b5cf6));
+    border-radius: 4px;
+    width: 0%;
+    pointer-events: none;
+}
+
+.sota-scrubber-thumb {
+    position: absolute;
+    top: 50%;
+    left: 0%;
+    transform: translate(-50%, -50%) scale(0);
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+    transition: transform 0.15s ease;
+}
+
+.sota-scrubber-container:hover .sota-scrubber-thumb,
+.sota-scrubber-container.is-dragging .sota-scrubber-thumb {
+    transform: translate(-50%, -50%) scale(1);
+}
+
+/* Hover time tooltip */
+.sota-hover-tooltip {
+    position: absolute;
+    bottom: 22px;
+    transform: translateX(-50%);
+    background: var(--color-surface, #1e293b);
+    color: var(--color-text, #fff);
+    border: 1px solid var(--color-border, rgba(255, 255, 255, 0.15));
+    padding: 3px 7px;
+    font-size: 10px;
+    font-family: var(--font-mono, monospace);
+    border-radius: 5px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    white-space: nowrap;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
+    z-index: 10;
+}
+
+.sota-scrubber-container:hover .sota-hover-tooltip {
+    opacity: 1;
+}
+
+/* ── Right Actions Section ──────────────────────────────────────────────── */
+.sota-actions-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+/* Speed Button & Popover */
+.sota-speed-wrapper {
+    position: relative;
+}
+
+.sota-speed-btn {
+    font-size: 11px;
+    font-weight: 700;
+    font-family: var(--font-mono, monospace);
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: rgba(125, 125, 125, 0.12);
+    color: var(--color-text, inherit);
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.sota-speed-btn:hover {
+    background: rgba(125, 125, 125, 0.2);
+    border-color: var(--color-border, rgba(255, 255, 255, 0.2));
+}
+
+.sota-speed-menu {
+    position: absolute;
+    bottom: 38px;
+    right: 0;
+    background: var(--color-surface, #ffffff);
+    border: 1px solid var(--color-border, rgba(0, 0, 0, 0.1));
+    box-shadow: var(--shadow-lg, 0 10px 25px rgba(0, 0, 0, 0.25));
+    border-radius: 10px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 90px;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(6px);
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    z-index: 100;
+}
+
+:root[data-theme="dark"] .sota-speed-menu {
+    background: #1e2530;
+    border-color: rgba(255, 255, 255, 0.12);
+}
+
+.sota-speed-menu.is-open {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
+.sota-speed-option {
+    background: transparent;
+    border: none;
+    padding: 5px 8px;
+    font-size: 12px;
+    font-family: var(--font-mono, monospace);
+    color: var(--color-text, inherit);
+    border-radius: 6px;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.sota-speed-option:hover {
+    background: rgba(59, 130, 246, 0.15);
+    color: var(--color-primary, #3b82f6);
+}
+
+.sota-speed-option.is-active {
+    background: var(--color-primary, #3b82f6);
+    color: #ffffff;
+    font-weight: 600;
+}
+
+/* Volume control popover/hover */
+.sota-volume-wrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.sota-volume-slider-box {
+    position: absolute;
+    bottom: 38px;
+    left: 50%;
+    transform: translateX(-50%) translateY(6px);
+    background: var(--color-surface, #ffffff);
+    border: 1px solid var(--color-border, rgba(0, 0, 0, 0.1));
+    box-shadow: var(--shadow-lg, 0 10px 25px rgba(0, 0, 0, 0.25));
+    border-radius: 10px;
+    padding: 10px 8px;
+    height: 100px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    visibility: hidden;
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    z-index: 100;
+}
+
+:root[data-theme="dark"] .sota-volume-slider-box {
+    background: #1e2530;
+    border-color: rgba(255, 255, 255, 0.12);
+}
+
+.sota-volume-wrapper:hover .sota-volume-slider-box,
+.sota-volume-slider-box.is-active {
+    opacity: 1;
+    visibility: visible;
+    transform: translateX(-50%) translateY(0);
+}
+
+.sota-volume-range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 80px;
+    height: 4px;
+    transform: rotate(-90deg);
+    background: rgba(125, 125, 125, 0.25);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+}
+
+.sota-volume-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--color-primary, #3b82f6);
+    cursor: pointer;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+}
+
+/* ── Mode 2: Mini Dynamic Island Mode ───────────────────────────────────── */
+.sota-audio-player.is-mini {
+    bottom: 84px;
+    left: auto;
+    right: 16px;
+    width: auto;
+    max-width: 250px;
+    border-radius: 28px;
+    padding: 6px 12px;
+    box-shadow: var(--shadow-lg, 0 10px 25px rgba(0, 0, 0, 0.3));
+}
+
+.sota-audio-player.is-mini .sota-player-bar {
+    padding: 0;
+    min-height: 42px;
+    gap: 8px;
+}
+
+.sota-audio-player.is-mini .sota-track-details,
+.sota-audio-player.is-mini .sota-timeline-row,
+.sota-audio-player.is-mini .sota-skip-btn,
+.sota-audio-player.is-mini .sota-volume-wrapper,
+.sota-audio-player.is-mini .sota-speed-wrapper,
+.sota-audio-player.is-mini .sota-download-btn {
+    display: none !important;
+}
+
+.sota-audio-player.is-mini .sota-track-info {
+    min-width: auto;
+    max-width: none;
+}
+
+.sota-audio-player.is-mini .sota-track-avatar {
+    width: 32px;
+    height: 32px;
+}
+
+.sota-audio-player.is-mini .sota-play-btn {
+    width: 32px;
+    height: 32px;
+}
+
+.sota-audio-player.is-mini .sota-mini-time {
+    display: inline-block;
+    font-size: 11px;
+    font-family: var(--font-mono, monospace);
+    color: var(--color-text-muted, #64748b);
+    white-space: nowrap;
+}
+
+/* ── Mode 3: Expanded Studio Drawer Mode ────────────────────────────────── */
+.sota-studio-drawer {
+    display: none;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px 20px 20px 20px;
+    border-top: 1px solid var(--color-border, rgba(125, 125, 125, 0.15));
+    animation: sotaStudioFadeIn 0.25s ease forwards;
+}
+
+@keyframes sotaStudioFadeIn {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.sota-audio-player.is-expanded .sota-studio-drawer {
+    display: flex;
+}
+
+.sota-audio-player.is-expanded {
+    bottom: 24px;
+    max-width: 720px;
+    border-radius: 22px;
+}
+
+/* Studio Canvas Waveform */
+.sota-waveform-container {
+    width: 100%;
+    height: 70px;
+    background: rgba(0, 0, 0, 0.04);
+    border: 1px solid var(--color-border, rgba(125, 125, 125, 0.12));
+    border-radius: var(--radius-md, 12px);
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+:root[data-theme="dark"] .sota-waveform-container {
+    background: rgba(0, 0, 0, 0.25);
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.sota-waveform-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+/* ElevenReader-style Read-Along Transcript */
+.sota-transcript-box {
+    max-height: 160px;
+    overflow-y: auto;
+    padding: 14px 18px;
+    background: rgba(125, 125, 125, 0.05);
+    border: 1px solid var(--color-border, rgba(125, 125, 125, 0.12));
+    border-radius: 12px;
+    font-size: 14px;
+    line-height: 1.8;
+    color: var(--color-text, inherit);
+    scroll-behavior: smooth;
+    transition: all 0.25s ease;
+}
+
+:root[data-theme="dark"] .sota-transcript-box {
+    background: rgba(0, 0, 0, 0.2);
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.sota-transcript-box::-webkit-scrollbar {
+    width: 5px;
+}
+.sota-transcript-box::-webkit-scrollbar-thumb {
+    background: rgba(125, 125, 125, 0.35);
+    border-radius: 3px;
+}
+
+/* Sentence Level Highlighting (ElevenReader Spotlight) */
+.sota-sentence {
+    display: inline;
+    padding: 3px 6px;
+    margin: 0 1px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.2s ease, opacity 0.25s ease, box-shadow 0.2s ease;
+}
+
+.sota-sentence:hover {
+    background: rgba(59, 130, 246, 0.12);
+    opacity: 1 !important;
+}
+
+/* Spotlight effect: dim non-active sentences when playing */
+.sota-audio-player.is-playing .sota-sentence {
+    opacity: 0.52;
+}
+
+.sota-audio-player.is-playing .sota-sentence.is-current-sentence,
+.sota-sentence.is-current-sentence {
+    opacity: 1 !important;
+    background: rgba(59, 130, 246, 0.18) !important;
+    box-shadow: 0 0 14px rgba(59, 130, 246, 0.15);
+    color: var(--color-text, #1e293b);
+    font-weight: 500;
+}
+
+:root[data-theme="dark"] .sota-audio-player.is-playing .sota-sentence.is-current-sentence,
+:root[data-theme="dark"] .sota-sentence.is-current-sentence {
+    background: rgba(99, 102, 241, 0.24) !important;
+    box-shadow: 0 0 16px rgba(99, 102, 241, 0.2);
+    color: #f8fafc;
+}
+
+/* Word Level Highlighting & Karaoke Tracking */
+.sota-word {
+    display: inline;
+    border-radius: 4px;
+    padding: 1px 2px;
+    transition: color 0.12s ease, text-shadow 0.12s ease, background 0.12s ease;
+    cursor: pointer;
+}
+
+.sota-word:hover {
+    color: var(--color-primary, #3b82f6);
+    text-decoration: underline;
+}
+
+.sota-sentence.is-current-sentence .sota-word.is-current-word {
+    color: var(--color-primary, #3b82f6) !important;
+    font-weight: 700;
+    text-shadow: 0 0 12px rgba(59, 130, 246, 0.55);
+    background: rgba(59, 130, 246, 0.12);
+}
+
+:root[data-theme="dark"] .sota-sentence.is-current-sentence .sota-word.is-current-word {
+    color: #60a5fa !important;
+    text-shadow: 0 0 14px rgba(96, 165, 250, 0.7);
+    background: rgba(96, 165, 250, 0.18);
+}
+
+.sota-sentence.is-current-sentence .sota-word.is-passed {
+    opacity: 0.9;
+}
+
+/* Chunk pills row in studio */
+.sota-chunks-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.sota-chunk-pill {
+    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: 12px;
+    background: rgba(125, 125, 125, 0.1);
+    color: var(--color-text-muted, #64748b);
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 0.15s ease;
+}
+
+.sota-chunk-pill:hover {
+    background: rgba(59, 130, 246, 0.12);
+    color: var(--color-primary, #3b82f6);
+}
+
+.sota-chunk-pill.is-active {
+    background: var(--color-primary, #3b82f6);
+    color: #ffffff;
+    font-weight: 600;
+}
+
+/* ── Chat Message Live Integration ──────────────────────────────────────── */
+.chat-message.tts-playing {
+    border-left: 3px solid var(--color-primary, #3b82f6) !important;
+    background: rgba(59, 130, 246, 0.04) !important;
+    box-shadow: 0 0 20px -5px rgba(59, 130, 246, 0.2) !important;
+    transition: all 0.3s ease;
+}
+
+.action-btn.tts-btn.is-playing {
+    color: var(--color-primary, #3b82f6) !important;
+    background: rgba(59, 130, 246, 0.14) !important;
+    border-color: rgba(59, 130, 246, 0.3) !important;
+}
+
+/* ── Responsive rules for narrow sidepanel (< 520px) ─────────────────────── */
+@media (max-width: 520px) {
+    .sota-audio-player {
+        left: 8px;
+        right: 8px;
+        bottom: 76px;
+        border-radius: 14px;
+    }
+
+    .sota-player-bar {
+        padding: 8px 10px;
+        gap: 8px;
+    }
+
+    .sota-track-info {
+        min-width: 90px;
+        max-width: 120px;
+    }
+
+    .sota-track-avatar {
+        width: 32px;
+        height: 32px;
+    }
+
+    .sota-controls {
+        gap: 6px;
+    }
+
+    .sota-play-btn {
+        width: 34px;
+        height: 34px;
+    }
+
+    .sota-timeline-row {
+        gap: 6px;
+    }
+
+    .sota-time-current,
+    .sota-time-total {
+        font-size: 10px;
+        min-width: 30px;
+    }
+
+    .sota-audio-player.is-expanded {
+        bottom: 12px;
+        border-radius: 16px;
+    }
 }

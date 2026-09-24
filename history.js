@@ -142,6 +142,9 @@ document.addEventListener('DOMContentLoaded', () => {
             messageDiv.classList.add('message', `${message.role}-message`);
             messageDiv.innerHTML = markdownToHtml(message.content); // Use markdownToHtml
 
+            const footerDiv = document.createElement('div');
+            footerDiv.className = 'message-actions history-message-actions';
+
             const copyBtn = document.createElement('button');
             copyBtn.classList.add('copy-message-btn');
             copyBtn.textContent = 'Copy';
@@ -153,8 +156,34 @@ document.addEventListener('DOMContentLoaded', () => {
                     console.error('Failed to copy message:', err);
                 });
             });
-            messageDiv.appendChild(copyBtn);
+            footerDiv.appendChild(copyBtn);
 
+            if (message.role === 'assistant' && message.metrics) {
+                const metricsContainer = document.createElement('div');
+                metricsContainer.className = 'message-metrics-badge';
+
+                const speedVal = message.metrics.speed || 0;
+                const costVal = message.metrics.cost || 0;
+                const durationVal = message.metrics.durationInSeconds ? message.metrics.durationInSeconds.toFixed(1) : '0.0';
+                const tokensVal = message.metrics.completionTokens || message.metrics.totalTokens || 0;
+                const promptTokensVal = message.metrics.promptTokens || 0;
+
+                const speedPill = document.createElement('span');
+                speedPill.className = 'metric-pill metric-speed';
+                speedPill.title = `Speed: ${speedVal.toFixed(1)} tokens/sec (Tokens: ${tokensVal} | Duration: ${durationVal}s)`;
+                speedPill.innerHTML = `${window.getSpeedIconSvg ? window.getSpeedIconSvg() : ''}<span>${window.formatSpeed ? window.formatSpeed(speedVal) : speedVal.toFixed(1) + ' t/s'}</span>`;
+                metricsContainer.appendChild(speedPill);
+
+                const costPill = document.createElement('span');
+                costPill.className = 'metric-pill metric-cost';
+                costPill.title = `Cost: $${costVal.toFixed(6)} (Prompt: ${promptTokensVal} tok | Completion: ${tokensVal} tok)`;
+                costPill.innerHTML = `${window.getCostIconSvg ? window.getCostIconSvg() : ''}<span>${window.formatCost ? window.formatCost(costVal) : '$' + costVal.toFixed(4)}</span>`;
+                metricsContainer.appendChild(costPill);
+
+                footerDiv.appendChild(metricsContainer);
+            }
+
+            messageDiv.appendChild(footerDiv);
             messagesContainer.appendChild(messageDiv);
         });
 

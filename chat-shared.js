@@ -56,38 +56,137 @@ function sanitizeHtml(html) {
     return DOMPurify.sanitize(html, config);
 }
 
-// Helper function to convert markdown text to HTML format.
-function markdownToHtml(md) {
+// SOTA GFM Markdown Renderer
+function markdownToHtml(md, isFinal = true) {
     if (!md) return '';
 
-    // First, escape HTML characters to prevent XSS (if not already handled by sanitization)
-    // Note: markdownToHtml is usually followed by sanitizeHtml.
+    let text = md;
 
-    // Convert Markdown to HTML (Manual basic implementation)
-    let html = escapeHtml(md);
-
-    // Apply markdown transformations
-    // Code blocks (e.g., ```javascript
-    // code
-    // ```)
-    html = html.replace(/```(\w+)?\n([\s\S]*?)```/g, (match, lang, code) => {
-        const languageClass = lang ? `language-${lang}` : '';
-        return `<pre><code class="${languageClass}">${code.trim()}</code></pre>`;
+    // 1. Extract and preserve code blocks (```lang ... ```)
+    const codeBlocks = [];
+    text = text.replace(/```([a-zA-Z0-9_\-\+\#]*)\n?([\s\S]*?)```/g, (match, lang, code) => {
+        const placeholder = `__CODE_BLOCK_${codeBlocks.length}__`;
+        codeBlocks.push({
+            lang: lang.trim().toLowerCase() || 'text',
+            code: code.replace(/\n$/, '')
+        });
+        return placeholder;
     });
 
-    // Inline code (e.g., `code`)
-    html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+    // 2. Extract and preserve inline code (`code`)
+    const inlineCodes = [];
+    text = text.replace(/`([^`\n]+)`/g, (match, code) => {
+        const placeholder = `__INLINE_CODE_${inlineCodes.length}__`;
+        inlineCodes.push(escapeHtml(code));
+        return placeholder;
+    });
 
-    // Bold text (e.g., **bold**)
-    html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+    // 3. Escape general HTML in the remaining text
+    text = escapeHtml(text);
 
-    // Italic text (e.g., *italic*)
-    html = html.replace(/\*(.*?)\*/g, '<em>$1</em>');
+    // 4. Headers (# H1, ## H2, etc.)
+    text = text.replace(/^###### (.*$)/gim, '<h6 class="md-h6">$1</h6>');
+    text = text.replace(/^##### (.*$)/gim, '<h5 class="md-h5">$1</h5>');
+    text = text.replace(/^#### (.*$)/gim, '<h4 class="md-h4">$1</h4>');
+    text = text.replace(/^### (.*$)/gim, '<h3 class="md-h3">$1</h3>');
+    text = text.replace(/^## (.*$)/gim, '<h2 class="md-h2">$1</h2>');
+    text = text.replace(/^# (.*$)/gim, '<h1 class="md-h1">$1</h1>');
 
-    // Newlines to <br> tags
-    html = html.replace(/\n/g, '<br>');
+    // 5. Horizontal rules
+    text = text.replace(/^(?:---|\*\*\*|___)\s*$/gim, '<hr class="md-hr">');
 
-    return sanitizeHtml(html);
+    // 6. Blockquotes (> text)
+    text = text.replace(/^\&gt;\s?(.*$)/gim, '<blockquote class="md-quote">$1</blockquote>');
+    text = text.replace(/<\/blockquote>\n<blockquote class="md-quote">/g, '<br>');
+
+    // 7. GFM Tables
+    const tableRegex = /((?:^\|.+?\|\r?\n)+)/gm;
+    text = text.replace(tableRegex, (tableText) => {
+        const rows = tableText.trim().split('\n').map(r => r.trim());
+        if (rows.length < 2) return tableText;
+
+        let tableHtml = '<div class="md-table-wrapper"><table class="md-table">';
+        let hasHeader = false;
+
+        rows.forEach((row, idx) => {
+            if (/^\|(?:\s*:?-+:?\s*\|)+$/.test(row)) {
+                hasHeader = true;
+                return;
+            }
+            const cells = row.split('|').slice(1, -1).map(c => c.trim());
+            const tag = (idx === 0 || !hasHeader) ? 'th' : 'td';
+
+            if (idx === 0) tableHtml += '<thead><tr>';
+            else if (idx === 2 && hasHeader) tableHtml += '<tbody><tr>';
+            else tableHtml += '<tr>';
+
+            cells.forEach(cell => {
+                tableHtml += `<${tag}>${cell}</${tag}>`;
+            });
+            tableHtml += '</tr>';
+            if (idx === 0) tableHtml += '</thead>';
+        });
+
+        if (hasHeader) tableHtml += '</tbody>';
+        tableHtml += '</table></div>';
+        return tableHtml;
+    });
+
+    // 8. Lists
+    text = text.replace(/^\s*-\s+\[ \]\s+(.*$)/gim, '<li class="md-task-item"><input type="checkbox" disabled> $1</li>');
+    text = text.replace(/^\s*-\s+\[x\]\s+(.*$)/gim, '<li class="md-task-item"><input type="checkbox" checked disabled> $1</li>');
+    text = text.replace(/^\s*[\-\*]\s+(.*$)/gim, '<li class="md-li">$1</li>');
+    text = text.replace(/((?:<li class="md-li(?:-task)?"[\s\S]*?<\/li>\n?)+)/g, '<ul class="md-ul">$1</ul>');
+
+    text = text.replace(/^\s*(\d+)\.\s+(.*$)/gim, '<li class="md-oli" data-num="$1">$2</li>');
+    text = text.replace(/((?:<li class="md-oli"[\s\S]*?<\/li>\n?)+)/g, '<ol class="md-ol">$1</ol>');
+
+    // 9. Text formatting
+    text = text.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+    text = text.replace(/\*(.*?)\*/g, '<em>$1</em>');
+    text = text.replace(/~~(.*?)~~/g, '<del>$1</del>');
+
+    // 10. Links
+    text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s\)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="md-link">$1 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg></a>');
+
+    // 11. Newlines
+    text = text.replace(/\n(?!(?:<\/(?:h[1-6]|ul|ol|li|table|blockquote|div|hr)>))/g, '<br>');
+
+    // 12. Restore inline code
+    text = text.replace(/__INLINE_CODE_(\d+)__/g, (m, idx) => {
+        return `<code class="md-inline-code">${inlineCodes[Number(idx)]}</code>`;
+    });
+
+    // 13. Restore code blocks with Header Bar & Copy Button
+    text = text.replace(/__CODE_BLOCK_(\d+)__/g, (m, idx) => {
+        const item = codeBlocks[Number(idx)];
+        const escapedCode = escapeHtml(item.code);
+        const langDisplay = item.lang ? item.lang.toUpperCase() : 'CODE';
+
+        return `
+<div class="code-block-wrapper">
+    <div class="code-block-header">
+        <span class="code-block-lang">${langDisplay}</span>
+        <button class="code-copy-btn" data-code="${encodeURIComponent(item.code)}" title="Copy code" aria-label="Copy code">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+            <span class="copy-text">Copy</span>
+        </button>
+    </div>
+    <pre class="code-block-pre"><code class="language-${item.lang}">${escapedCode}</code></pre>
+</div>`;
+    });
+
+    // During active streaming of large content (> 2000 chars), escapeHtml already sanitized
+    // all input tags; returning text directly eliminates massive CPU lag per frame.
+    // Full DOMPurify always runs on completion (isFinal = true) or for shorter texts.
+    if (!isFinal && text.length > 2000) {
+        return text;
+    }
+
+    return sanitizeHtml(text);
 }
 
 // Helper function to strip thinking tags from text
@@ -130,6 +229,7 @@ class ChatController {
         this.isRecording = false;
         this.isCouncilMode = false; // Track Council Mode state
         this.isDebateMode = false; // Track Debate Mode state
+        this.autoReadTts = false; // Track Auto-read TTS state
 
         // Throttled rendering for streaming messages
         this.pendingStreamText = null;
@@ -156,19 +256,30 @@ class ChatController {
     }
 
     async loadSettings() {
-        const data = await chrome.storage.local.get('enableSuggestedQuestions');
+        const data = await chrome.storage.local.get(['enableSuggestedQuestions', 'autoReadTts']);
         this.enableSuggestedQuestions = data.enableSuggestedQuestions !== false;
+        this.autoReadTts = !!data.autoReadTts;
+        if (this.elements.autoReadTtsToggle) {
+            this.elements.autoReadTtsToggle.checked = this.autoReadTts;
+        }
     }
 
     async checkAuthStatus() {
         try {
+            const localData = await chrome.storage.local.get(['masterPasswordHash', 'models', 'ttsModels']);
+            const hasHash = !!localData.masterPasswordHash;
+            const hasEncrypted = [...(localData.models || []), ...(localData.ttsModels || [])]
+                .some(m => m.apiKey && typeof m.apiKey === 'string' && m.apiKey.startsWith('enc::'));
+
+            // If no master password and no encrypted models exist yet, don't interrupt startup
+            if (!hasHash && !hasEncrypted) {
+                return;
+            }
+
             const response = await chrome.runtime.sendMessage({ type: 'CHECK_AUTH_STATUS' });
             if (response && response.success && !response.isAuthenticated) {
                 // If not authenticated, prompt for password immediately
-                const password = await this.promptForMasterPassword();
-                if (password) {
-                    await chrome.runtime.sendMessage({ type: 'SET_MASTER_PASSWORD', payload: { password } });
-                }
+                await this.promptForMasterPassword();
             }
         } catch (error) {
             console.warn('Failed to check auth status:', error);
@@ -272,7 +383,7 @@ class ChatController {
     }
 
     displayFollowUpQuestions(questions, assistantMessageDiv) {
-        if (!this.enableSuggestedQuestions) return;
+        if (!this.enableSuggestedQuestions || !questions || !Array.isArray(questions) || questions.length === 0) return;
         let container = assistantMessageDiv.querySelector('.follow-up-container');
         if (container) {
             container.remove(); // Remove existing one to prevent duplicates
@@ -281,22 +392,61 @@ class ChatController {
         container = document.createElement('div');
         container.className = 'follow-up-container';
 
-        const title = document.createElement('h4');
-        title.className = 'follow-up-title';
-        title.textContent = 'Suggested Questions';
-        container.appendChild(title);
+        const header = document.createElement('div');
+        header.className = 'follow-up-header';
+        header.innerHTML = `
+            <svg class="follow-up-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+                <path d="M9 16a5 5 0 1 1 6 0c0 1-1 2-1 3H10c0-1-1-2-1-3z"/>
+            </svg>
+            <span class="follow-up-title">Suggested Questions</span>
+        `;
+        container.appendChild(header);
 
         const questionsContainer = document.createElement('div');
         questionsContainer.className = 'follow-up-questions';
 
         questions.forEach(question => {
             const button = document.createElement('button');
+            button.type = 'button';
             button.className = 'follow-up-question-btn';
-            button.textContent = question;
-            button.addEventListener('click', () => {
+
+            const textSpan = document.createElement('span');
+            textSpan.className = 'follow-up-btn-text';
+            textSpan.textContent = question;
+
+            const arrowSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            arrowSvg.setAttribute('class', 'follow-up-btn-arrow');
+            arrowSvg.setAttribute('viewBox', '0 0 24 24');
+            arrowSvg.setAttribute('width', '13');
+            arrowSvg.setAttribute('height', '13');
+            arrowSvg.setAttribute('fill', 'none');
+            arrowSvg.setAttribute('stroke', 'currentColor');
+            arrowSvg.setAttribute('stroke-width', '2');
+            arrowSvg.setAttribute('stroke-linecap', 'round');
+            arrowSvg.setAttribute('stroke-linejoin', 'round');
+            arrowSvg.innerHTML = '<line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline>';
+
+            button.appendChild(textSpan);
+            button.appendChild(arrowSvg);
+
+            button.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (button.classList.contains('disabled') || button.classList.contains('selected') || this.isGenerating) return;
+
+                // Status the buttons: mark clicked question as selected, others as disabled
+                questionsContainer.querySelectorAll('.follow-up-question-btn').forEach(btn => {
+                    if (btn === button) {
+                        btn.classList.add('selected');
+                        btn.classList.remove('disabled');
+                    } else {
+                        btn.classList.add('disabled');
+                        btn.setAttribute('disabled', 'true');
+                    }
+                });
+
                 this.elements.userInput.value = question;
                 this.handleSendMessage();
-                // Optional: scroll to bottom and focus input
                 this.elements.userInput.focus();
                 this.elements.chatArea.scrollTop = this.elements.chatArea.scrollHeight;
             });
@@ -305,8 +455,13 @@ class ChatController {
 
         container.appendChild(questionsContainer);
 
-        // Append inside the message div, after the content
-        assistantMessageDiv.appendChild(container);
+        // Place container right above .message-actions (so actions remain at the footer of the message)
+        const actionsDiv = assistantMessageDiv.querySelector('.message-actions');
+        if (actionsDiv) {
+            assistantMessageDiv.insertBefore(container, actionsDiv);
+        } else {
+            assistantMessageDiv.appendChild(container);
+        }
     }
 
     bindElements() {
@@ -373,6 +528,17 @@ class ChatController {
             });
             chrome.storage.local.get('shapeWithPageContent', (result) => {
                 this.elements.shapeWithPageContentToggle.checked = result.shapeWithPageContent !== false;
+            });
+        }
+
+        if (this.elements.autoReadTtsToggle) {
+            this.elements.autoReadTtsToggle.addEventListener('change', (e) => {
+                this.autoReadTts = e.target.checked;
+                chrome.storage.local.set({ autoReadTts: e.target.checked });
+            });
+            chrome.storage.local.get('autoReadTts', (result) => {
+                this.autoReadTts = !!result.autoReadTts;
+                this.elements.autoReadTtsToggle.checked = this.autoReadTts;
             });
         }
 
@@ -460,6 +626,79 @@ class ChatController {
             this.elements.debateConfigHeader.addEventListener('click', () => {
                 this.toggleDebateConfigVisibility();
             });
+        }
+
+        // Setup code block copy buttons delegation
+        this.elements.chatArea.addEventListener('click', async (e) => {
+            const btn = e.target.closest('.code-copy-btn');
+            if (!btn) return;
+            e.stopPropagation();
+            const raw = btn.getAttribute('data-code');
+            if (!raw) return;
+            try {
+                await navigator.clipboard.writeText(decodeURIComponent(raw));
+                const textSpan = btn.querySelector('.copy-text');
+                btn.classList.add('copied');
+                if (textSpan) textSpan.textContent = 'Copied!';
+                setTimeout(() => {
+                    btn.classList.remove('copied');
+                    if (textSpan) textSpan.textContent = 'Copy';
+                }, 1500);
+            } catch (err) {
+                console.error('Failed to copy code:', err);
+            }
+        });
+
+        // Wire Read Tab button
+        if (this.elements.readTabBtn) {
+            this.elements.readTabBtn.addEventListener('click', () => this.triggerActiveTabAnalysis());
+        }
+
+        // Wire Command Palette button
+        if (this.elements.cmdKBtn) {
+            this.elements.cmdKBtn.addEventListener('click', () => this.toggleCommandPalette());
+        }
+
+        // Global Cmd+K / Ctrl+K listener
+        window.addEventListener('keydown', (e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                this.toggleCommandPalette();
+            }
+        });
+    }
+
+    async triggerActiveTabAnalysis() {
+        try {
+            if (this.elements.readTabBtn) {
+                this.elements.readTabBtn.style.opacity = '0.5';
+            }
+            const res = await chrome.runtime.sendMessage({ type: 'AGENT_EXTRACT_TAB' });
+            if (res && res.success) {
+                const prefix = `Please summarize and analyze the key takeaways from this webpage:\n\n**Title**: ${res.title}\n**URL**: ${res.url}\n\n`;
+                this.elements.userInput.value = prefix;
+                this.autoResizeTextarea(this.elements.userInput);
+                this.elements.userInput.focus();
+            } else {
+                this.displayMessage(`Could not read webpage: ${res?.error || 'Unknown error'}`, 'system');
+            }
+        } catch (err) {
+            this.displayMessage(`Tab reading error: ${err.message}`, 'system');
+        } finally {
+            if (this.elements.readTabBtn) {
+                this.elements.readTabBtn.style.opacity = '1';
+            }
+        }
+    }
+
+    toggleCommandPalette() {
+        if (!this.commandPalette) {
+            import('./src/ui/command-palette.js').then(({ CommandPalette }) => {
+                this.commandPalette = new CommandPalette(this);
+                this.commandPalette.open();
+            }).catch(err => console.error('Failed to load command palette:', err));
+        } else {
+            this.commandPalette.toggle();
         }
     }
 
@@ -848,6 +1087,11 @@ class ChatController {
         // We should prepend header.
         messageDiv.prepend(header);
 
+        if (this.isLocalModel(modelId)) {
+            const estTokens = Math.max(10, Math.round(prompt.length / 4));
+            this.startPromptProcessingProgress(messageDiv, estTokens, modelId);
+        }
+
         // Get current tab info
         let currentTabId = null;
         try {
@@ -898,6 +1142,11 @@ class ChatController {
     }
 
     clearChat() {
+        const activePlayer = window.sotaAudioPlayerInstance || (typeof AudioPlayerPopup !== 'undefined' && AudioPlayerPopup.getInstance ? AudioPlayerPopup.getInstance() : null);
+        if (activePlayer && activePlayer.stopCurrentAudio) {
+            activePlayer.stopCurrentAudio();
+            if (activePlayer.hide) activePlayer.hide();
+        }
         this.conversationHistory = [];
         this.currentChatId = null; // Reset the current chat ID
         this.elements.chatArea.innerHTML = '';
@@ -978,6 +1227,23 @@ class ChatController {
 
         const assistantMessageDiv = this.displayMessage('', 'assistant', true);
         assistantMessageDiv.classList.add('loading');
+
+        let promptChars = messageText ? messageText.length : 0;
+        if (this.conversationHistory && Array.isArray(this.conversationHistory)) {
+            this.conversationHistory.forEach(m => {
+                if (m && m.content) {
+                    promptChars += (typeof m.content === 'string' ? m.content.length : JSON.stringify(m.content).length);
+                }
+            });
+        }
+        let estimatedPromptTokens = Math.max(10, Math.round(promptChars / 4));
+        // If page analysis is enabled (e.g. YouTube transcript or web article), add realistic buffer until exact count arrives
+        if (this.elements.shapeWithPageContentToggle?.checked) {
+            estimatedPromptTokens += 6000;
+        }
+        if (this.isLocalModel()) {
+            this.startPromptProcessingProgress(assistantMessageDiv, estimatedPromptTokens);
+        }
 
         // Always get current tab info for stream identification
         // Retry mechanism for tab info retrieval (helps during page navigation)
@@ -1078,6 +1344,10 @@ class ChatController {
 
             let streamResponse = await chrome.runtime.sendMessage({ type: 'START_STREAMING', payload });
 
+            if (streamResponse.promptTokens && this.isPromptProcessing) {
+                this.updatePromptProcessingTokens(streamResponse.promptTokens);
+            }
+
             // Set active stream ID from response
             if (streamResponse.success && streamResponse.streaming && streamResponse.streamId) {
                 this.activeStreamId = streamResponse.streamId;
@@ -1085,13 +1355,25 @@ class ChatController {
                 this.activeStreamId = payload.streamId; // Fallback
             }
 
-            // Handle master password requirement
-            if (streamResponse.error && streamResponse.error.includes('Master password not set')) {
-                const password = await this.promptForMasterPassword();
+            // Handle master password requirement or decryption failure
+            const isAuthError = streamResponse.error && (
+                streamResponse.error.includes('Master password not set') ||
+                streamResponse.error.includes('API key decryption failed') ||
+                streamResponse.authError
+            );
+
+            if (isAuthError) {
+                const isRetry = streamResponse.error.includes('API key decryption failed');
+                const password = await this.promptForMasterPassword(
+                    null,
+                    isRetry ? 'Decryption failed. Please enter the correct master password:' : null
+                );
                 if (password) {
-                    await chrome.runtime.sendMessage({ type: 'SET_MASTER_PASSWORD', payload: { password } });
-                    // Retry sending the message
+                    // Retry sending the message (session already initialized by promptForMasterPassword)
                     streamResponse = await chrome.runtime.sendMessage({ type: 'START_STREAMING', payload });
+                    if (streamResponse.promptTokens && this.isPromptProcessing) {
+                        this.updatePromptProcessingTokens(streamResponse.promptTokens);
+                    }
                 } else {
                     throw new Error('Master password is required to proceed.');
                 }
@@ -1122,6 +1404,8 @@ class ChatController {
 
     async handleStreamingResponse(assistantMessageDiv, initialContent = '') {
         let accumulatedText = initialContent;
+        const streamStartTime = Date.now();
+        let streamMetrics = null;
 
         // If we have initial content, update UI immediately
         if (accumulatedText) {
@@ -1135,6 +1419,10 @@ class ChatController {
                     type: 'FETCH_NEXT_STREAM_CHUNK',
                     payload: { streamId: this.activeStreamId } // Use active stream ID
                 });
+
+                if (streamChunk.metrics) {
+                    streamMetrics = streamChunk.metrics;
+                }
 
                 if (!streamChunk.success) {
                     if (accumulatedText.length > 0) {
@@ -1150,6 +1438,9 @@ class ChatController {
                 }
 
                 if (streamChunk.chunk) {
+                    if (this.isPromptProcessing) {
+                        this.stopPromptProcessingProgress(true);
+                    }
                     accumulatedText += streamChunk.chunk;
                     this.updateStreamingMessage(assistantMessageDiv, accumulatedText);
                 }
@@ -1159,11 +1450,14 @@ class ChatController {
                 }
             }
         } catch (error) {
+            if (this.isPromptProcessing) {
+                this.stopPromptProcessingProgress(false);
+            }
             console.error('Error during streaming response:', error);
 
             // Even if error, finalize what we have so far to ensure proper formatting/rescue
             if (accumulatedText) {
-                this.finishStreamingMessage(assistantMessageDiv, accumulatedText);
+                this.finishStreamingMessage(assistantMessageDiv, accumulatedText, streamMetrics);
             }
 
             this.displayMessage(`Streaming error: ${error.message}`, 'system');
@@ -1171,11 +1465,40 @@ class ChatController {
         } finally {
             // Always notify the background script to clean up and log the stream.
             if (this.activeStreamId) {
-                chrome.runtime.sendMessage({
-                    type: 'STOP_STREAMING',
-                    payload: { streamId: this.activeStreamId }
-                }).catch(e => console.warn("Could not send stop streaming message on completion", e));
+                try {
+                    const stopRes = await chrome.runtime.sendMessage({
+                        type: 'STOP_STREAMING',
+                        payload: { streamId: this.activeStreamId }
+                    });
+                    if (stopRes && stopRes.metrics && !streamMetrics) {
+                        streamMetrics = stopRes.metrics;
+                    }
+                } catch (e) {
+                    console.warn("Could not send stop streaming message on completion", e);
+                }
             }
+        }
+
+        // Fallback metrics calculation if not supplied by background
+        if (!streamMetrics && accumulatedText) {
+            const durationInSeconds = Math.max(0.1, (Date.now() - streamStartTime) / 1000);
+            const completionTokens = Math.max(1, Math.round(accumulatedText.length / 4));
+            const promptTokens = Math.max(1, Math.round((this.elements.userInput?.value?.length || 50) / 4));
+            const speed = durationInSeconds > 0 ? (completionTokens / durationInSeconds) : 0;
+            const model = this.models ? this.models.find(m => m.id === this.selectedModelId) : null;
+            let cost = 0;
+            if (model && (model.promptTokenCost || model.completionTokenCost)) {
+                cost = ((promptTokens / 1000000) * (model.promptTokenCost || 0)) +
+                       ((completionTokens / 1000000) * (model.completionTokenCost || 0));
+            }
+            streamMetrics = {
+                cost: cost,
+                speed: speed,
+                promptTokens: promptTokens,
+                completionTokens: completionTokens,
+                totalTokens: promptTokens + completionTokens,
+                durationInSeconds: durationInSeconds
+            };
         }
 
         // Process final text for follow-up questions using the updated tryParseFollowUpQuestions
@@ -1183,91 +1506,140 @@ class ChatController {
         let mainContent = parsedResult.mainContent;
         let followUpQuestions = parsedResult.questions;
 
-        this.finishStreamingMessage(assistantMessageDiv, mainContent);
+        this.finishStreamingMessage(assistantMessageDiv, mainContent, streamMetrics);
         if (followUpQuestions.length > 0) {
             this.displayFollowUpQuestions(followUpQuestions, assistantMessageDiv);
         }
 
-        const assistantMessageEntry = { role: 'assistant', content: mainContent };
+        const assistantMessageEntry = { role: 'assistant', content: mainContent, metrics: streamMetrics };
+        if (followUpQuestions.length > 0) {
+            assistantMessageEntry.followUpQuestions = followUpQuestions;
+        }
         this.conversationHistory.push(assistantMessageEntry);
         this.saveChat(); // Save chat history after streaming completes
+
+        // Auto-read response with TTS if enabled
+        if (this.autoReadTts && !this.stopGeneration && mainContent) {
+            const ttsBtn = assistantMessageDiv.querySelector('.tts-btn');
+            if (ttsBtn) {
+                this.handleTtsPlay(ttsBtn, mainContent);
+            }
+        }
     }
 
     tryParseFollowUpQuestions(fullText) {
         let mainContent = fullText;
         let questions = [];
 
-        if (!this.enableSuggestedQuestions) {
+        if (!this.enableSuggestedQuestions || !fullText) {
             return { mainContent, questions };
         }
 
-        // 1. Try Explicit Separator Strategy (JSON)
+        // Strategy 1: Explicit Separator Strategy (JSON)
         const separator = '---FOLLOW_UP_QUESTIONS---';
         if (fullText.includes(separator)) {
             const parts = fullText.split(separator);
-            mainContent = parts[0].trim();
+            const potentialMain = parts[0].trim();
             const jsonPart = parts[1].trim();
 
             try {
-                // Try to clean up any markdown code blocks wrapping the JSON
-                const cleanJson = jsonPart.replace(/^```json\s*/, '').replace(/^```\s*/, '').replace(/\s*```$/, '');
+                const cleanJson = jsonPart.replace(/^```json\s*/i, '').replace(/^```\s*/, '').replace(/\s*```$/, '');
                 const data = JSON.parse(cleanJson);
                 if (data && data.questions && Array.isArray(data.questions)) {
-                    questions = data.questions;
-                    return { mainContent, questions };
+                    const validQs = data.questions
+                        .map(q => typeof q === 'string' ? q.replace(/^["'*]+|["'*]+$/g, '').trim() : '')
+                        .filter(q => q.length > 3);
+                    if (validQs.length > 0) {
+                        return { mainContent: potentialMain, questions: validQs };
+                    }
                 }
             } catch (e) {
                 console.warn('Failed to parse explicit follow-up questions JSON:', e);
-                // Fallthrough to heuristic if JSON parse fails (though unlikely to match if it was just messy JSON)
             }
         }
 
-        // 2. Fallback Heuristic Strategy (for models that ignore the JSON instruction)
-        const lines = mainContent.split('\n'); // Use mainContent in case we stripped a bad separator
-        let questionStartIndex = -1;
-        let potentialQuestionLines = [];
-        let hasExplicitHeader = false;
+        // Strategy 2: Header + list detection (resilient to all model headers, bullets, bold, pleasantries)
+        const lines = fullText.split('\n');
+        let headerIndex = -1;
 
-        // Iterate from the end to find a block of questions or a question header
-        for (let i = lines.length - 1; i >= 0; i--) {
-            const line = lines[i].trim();
+        const headerRegex = /^(?:#{1,4}\s*|\*{1,2})?(?:Suggested|Follow-up|Follow\s*up|Possible|Recommended|Further|Related|Relevant)?\s*Questions?(?:\s+(?:you\s+(?:might|can|could)\s+ask|the\s+user\s+might\s+ask|to\s+consider))?[\*\:]*$/i;
+        const hereAreRegex = /^Here\s+are\s+(?:some|a\s+few|three|\d+)?\s*(?:suggested|follow-up|follow\s*up)?\s*questions?[\*\:]*$/i;
 
-            if (line.match(/^(\d+\.|\*|-)\s+(?!\*\*)[^\s]+.*/)) {
-                questionStartIndex = i;
-                potentialQuestionLines.unshift(line);
-            } else if (line.match(/^(Questions|Suggested Questions|Follow-up Questions|Further Questions|Possible Questions):/i)) {
-                if (questionStartIndex === -1 || questionStartIndex === i + 1) {
-                    questionStartIndex = i;
-                    potentialQuestionLines.unshift(line);
-                    hasExplicitHeader = true;
+        for (let i = 0; i < lines.length; i++) {
+            const lineClean = lines[i].trim();
+            if (!lineClean) continue;
+            if (headerRegex.test(lineClean) || hereAreRegex.test(lineClean)) {
+                if (i > 0 || lines.length <= 6) {
+                    headerIndex = i;
                 }
-                break;
-            } else if (line === '' && potentialQuestionLines.length > 0) {
-                break;
-            } else if (potentialQuestionLines.length > 0) {
-                break;
             }
         }
 
-        const isLikelyQuestionBlock = hasExplicitHeader || (potentialQuestionLines.length >= 2 && questionStartIndex > lines.length * 0.7);
+        const bulletPattern = /^(?:[-*+•⁃◦▪▫–—]|\(?\d+[\.\)])\s*(.+)$/;
+        const trailingClosings = /^(?:Let\s+me\s+know|Hope\s+this\s+helps|Hope\s+that\s+helps|Feel\s+free\s+to\s+ask|Please\s+let\s+me\s+know|If\s+you\s+(?:have|need)|Do\s+you\s+need|Would\s+you\s+like)/i;
 
-        if (questionStartIndex !== -1 && potentialQuestionLines.length > 0 && isLikelyQuestionBlock) {
-            const potentialMainContent = lines.slice(0, questionStartIndex).join('\n').trim();
+        if (headerIndex !== -1) {
+            const qLines = [];
+            const trailingLines = [];
+            let questionsDone = false;
 
-            if (potentialMainContent.length > 10) { // Don't steal everything
-                const extractedQuestions = [];
-                for (const line of potentialQuestionLines) {
-                    const trimmedLine = line.trim();
-                    const match = trimmedLine.match(/^(\d+\.|\*|-)\s*(.+)/);
-                    if (match && match[2].length > 5) {
-                        extractedQuestions.push(match[2].trim());
+            for (let j = headerIndex + 1; j < lines.length; j++) {
+                const l = lines[j].trim();
+                if (!l) continue;
+
+                const match = l.match(bulletPattern);
+                if (match && !questionsDone) {
+                    let qText = match[1].trim();
+                    // Strip enclosing markdown bold / italics / quotes
+                    qText = qText.replace(/^\*+|\*+$/g, '').trim();
+                    qText = qText.replace(/^["'“‘]|["'”’]$/g, '').trim();
+                    // Strip optional leading 'Question 1:'
+                    qText = qText.replace(/^Question\s*\d+[\:\.]?\s*/i, '').trim();
+                    if (qText.length > 3) {
+                        qLines.push(qText);
                     }
+                } else {
+                    questionsDone = true;
+                    trailingLines.push(lines[j]);
                 }
+            }
 
-                if (extractedQuestions.length > 0) {
-                    questions = extractedQuestions;
-                    mainContent = potentialMainContent;
+            if (qLines.length >= 1) {
+                const beforeHeader = lines.slice(0, headerIndex).join('\n').trim();
+                const cleanTrailing = trailingLines.filter(t => !trailingClosings.test(t.trim()));
+                if (cleanTrailing.length > 0) {
+                    mainContent = (beforeHeader + '\n\n' + cleanTrailing.join('\n')).trim();
+                } else {
+                    mainContent = beforeHeader;
                 }
+                questions = qLines;
+                return { mainContent: mainContent.trim(), questions };
+            }
+        }
+
+        // Strategy 3: Bottom-up fallback (for models that output bullet questions without explicit header)
+        const fallbackQuestions = [];
+        let questionStartIndex = -1;
+        for (let j = lines.length - 1; j >= 0; j--) {
+            const l = lines[j].trim();
+            if (!l) continue;
+
+            const match = l.match(bulletPattern);
+            if (match) {
+                let qText = match[1].trim().replace(/^\*+|\*+$/g, '').replace(/^["'“‘]|["'”’]$/g, '').trim();
+                if (qText.endsWith('?') && qText.length > 6) {
+                    fallbackQuestions.unshift(qText);
+                    questionStartIndex = j;
+                    continue;
+                }
+            }
+            if (fallbackQuestions.length > 0) break;
+        }
+
+        if (fallbackQuestions.length >= 2 && questionStartIndex > 0) {
+            const potentialMain = lines.slice(0, questionStartIndex).join('\n').trim();
+            if (potentialMain.length > 10) {
+                return { mainContent: potentialMain, questions: fallbackQuestions };
             }
         }
 
@@ -1303,38 +1675,44 @@ class ChatController {
             contentToRender = text.replace(thinkRegex, '').trim();
         }
 
-        // Handle streaming partial think tags (unclosed) at the very end
-        // Only if we haven't stripped everything already
-        // Strict partial match: must start at begin or new line
-        const partialMatch = contentToRender.match(/(?:^|\n)<(think|thinking)\b[^>]*>([\s\S]*?)$/i);
-
-        if (partialMatch) {
-            const partialContent = partialMatch[2];
-            // Remove the partial block from contentToRender
-            contentToRender = contentToRender.replace(partialMatch[0], '').trim();
-
-            // Treat partial content as the last thinking block
+        // Fast, zero-backtracking detection of unclosed thinking tag during streaming
+        const openTagMatch = contentToRender.match(/(?:^|\n)<(think|thinking)\b[^>]*>/i);
+        if (openTagMatch) {
+            const openTagIndex = openTagMatch.index + (openTagMatch[0].startsWith('\n') ? 1 : 0);
+            const tagLength = openTagMatch[0].length - (openTagMatch[0].startsWith('\n') ? 1 : 0);
+            const partialContent = contentToRender.slice(openTagIndex + tagLength);
+            contentToRender = contentToRender.slice(0, openTagIndex).trim();
             thinkingBlocks.push(partialContent);
-        }
-
-        // For final messages, if thinking was started but no complete blocks found, check for unclosed think at end
-        if (isFinal && thinkingBlocks.length === 0) {
-            const unclosedMatch = contentToRender.match(/(?:^|\n)<(think|thinking)\b[^>]*>([\s\S]*)$/i);
-            if (unclosedMatch) {
-                const unclosedContent = unclosedMatch[2];
-                contentToRender = contentToRender.replace(unclosedMatch[0], '').trim();
-                thinkingBlocks.push(unclosedContent);
-            }
         }
 
         if (thinkingBlocks.length > 0) {
             thinkingElement = document.createElement('details');
             thinkingElement.className = 'thinking-details';
-            // Open by default if it's the only thing or if streaming and valid content is just starting
             if (!isFinal) thinkingElement.open = true;
 
             const summary = document.createElement('summary');
-            summary.textContent = isFinal ? 'Thinking Process' : 'Thinking...';
+            
+            const pulse = document.createElement('span');
+            pulse.className = 'thinking-pulse-dot';
+            if (isFinal) {
+                pulse.style.animation = 'none';
+                pulse.style.opacity = '0.7';
+            }
+            summary.appendChild(pulse);
+
+            const label = document.createElement('span');
+            label.textContent = isFinal ? 'Thought Process' : 'Thinking...';
+            summary.appendChild(label);
+
+            const totalChars = thinkingBlocks.reduce((sum, b) => sum + b.length, 0);
+            if (totalChars > 0) {
+                const tokenPill = document.createElement('span');
+                tokenPill.className = 'thinking-timer-pill';
+                const estTokens = Math.max(1, Math.round(totalChars / 4));
+                tokenPill.textContent = isFinal ? `${estTokens} tokens` : 'thinking';
+                summary.appendChild(tokenPill);
+            }
+
             thinkingElement.appendChild(summary);
 
             const container = document.createElement('div');
@@ -1349,16 +1727,18 @@ class ChatController {
         }
 
         // Clean up any remaining orphan think/thinking tags (opening or closing)
-        // This handles cases where </think> is prepended to content by streaming transformation
         contentToRender = contentToRender.replace(/<\/?(think|thinking)\b[^>]*>/gi, '').trim();
 
         return {
-            html: markdownToHtml(contentToRender),
+            html: markdownToHtml(contentToRender, isFinal),
             thinkingElement: thinkingElement
         };
     }
 
     handleApiResponse(response, assistantMessageDiv) {
+        if (this.isPromptProcessing) {
+            this.stopPromptProcessingProgress(false);
+        }
         assistantMessageDiv.classList.remove('loading');
         // Remove loading indicator if present, preserve header
         const loadingIndicator = assistantMessageDiv.querySelector('#loading-indicator');
@@ -1367,10 +1747,18 @@ class ChatController {
         }
 
         if (response.success) {
-            this.renderMessageContent(assistantMessageDiv, response.data, 'assistant');
-            const assistantMessageEntry = { role: 'assistant', content: response.data };
+            this.renderMessageContent(assistantMessageDiv, response.data, 'assistant', response.metrics);
+            const assistantMessageEntry = { role: 'assistant', content: response.data, metrics: response.metrics };
             this.conversationHistory.push(assistantMessageEntry);
             this.saveChat(); // Save chat history after API response
+
+            // Auto-read response with TTS if enabled
+            if (this.autoReadTts && !this.stopGeneration && response.data) {
+                const ttsBtn = assistantMessageDiv.querySelector('.tts-btn');
+                if (ttsBtn) {
+                    this.handleTtsPlay(ttsBtn, response.data);
+                }
+            }
         } else {
             this.displayMessage(`Error: ${response.error}`, 'system');
         }
@@ -1405,14 +1793,14 @@ class ChatController {
         }
     }
 
-    displayMessage(text, sender, isLoading = false) {
+    displayMessage(text, sender, isLoading = false, metrics = null) {
         const messageDiv = document.createElement('div');
         messageDiv.classList.add('message', 'chat-message', `${sender}-message`);
 
         if (isLoading) {
             messageDiv.innerHTML = '<div id="loading-indicator"><span></span><span></span><span></span></div>';
         } else {
-            this.renderMessageContent(messageDiv, text, sender);
+            this.renderMessageContent(messageDiv, text, sender, metrics);
         }
 
         this.elements.chatArea.appendChild(messageDiv);
@@ -1428,7 +1816,7 @@ class ChatController {
         return messageDiv;
     }
 
-    renderMessageContent(div, text, sender) {
+    renderMessageContent(div, text, sender, metrics = null) {
         // Find or create content wrapper
         let contentWrapper = div.querySelector('.message-content');
         if (!contentWrapper) {
@@ -1437,7 +1825,17 @@ class ChatController {
             div.appendChild(contentWrapper);
         }
 
-        const formatted = this.formatMessageContent(text, true);
+        let contentToRender = text;
+        let parsedQuestions = null;
+        if (sender === 'assistant' && this.enableSuggestedQuestions && text) {
+            const parsed = this.tryParseFollowUpQuestions(text);
+            if (parsed.questions && parsed.questions.length > 0) {
+                contentToRender = parsed.mainContent;
+                parsedQuestions = parsed.questions;
+            }
+        }
+
+        const formatted = this.formatMessageContent(contentToRender, true);
 
         // Handle Thinking Element
         let existingThinking = contentWrapper.querySelector('.thinking-details');
@@ -1478,74 +1876,205 @@ class ChatController {
         }
         mainContentWrapper.innerHTML = formatted.html;
 
-        // Ensure actions are only added once
-        if (!div.querySelector('.message-actions')) {
-            this.addMessageActions(div, text, sender);
+        // Ensure actions are added or updated with metrics
+        this.addMessageActions(div, contentToRender, sender, metrics);
+
+        // If follow-up questions were detected in text, render them as interactive buttons
+        if (parsedQuestions && parsedQuestions.length > 0) {
+            this.displayFollowUpQuestions(parsedQuestions, div);
         }
     }
 
-    addMessageActions(div, text, sender) {
-        const actionsDiv = document.createElement('div');
-        actionsDiv.className = 'message-actions';
-
-        const copyBtn = document.createElement('button');
-        copyBtn.className = 'action-btn copy-btn';
-        copyBtn.title = 'Copy';
-        copyBtn.innerHTML = getCopyIconSvg();
-        copyBtn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            try {
-                const cleanText = stripThinkingTags(text);
-                await navigator.clipboard.writeText(cleanText);
-                copyBtn.innerHTML = getSuccessIconSvg();
-                copyBtn.title = 'Copied!';
-                setTimeout(() => {
-                    copyBtn.innerHTML = getCopyIconSvg();
-                    copyBtn.title = 'Copy';
-                }, 1500);
-            } catch (error) {
-                console.warn('Failed to copy to clipboard:', error);
-                const cleanText = stripThinkingTags(text);
-                this.fallbackCopyToClipboard(cleanText);
-                copyBtn.innerHTML = getSuccessIconSvg();
-                copyBtn.title = 'Copied!';
-                setTimeout(() => {
-                    copyBtn.innerHTML = getCopyIconSvg();
-                    copyBtn.title = 'Copy';
-                }, 1500);
-            }
-        });
-        actionsDiv.appendChild(copyBtn);
-
-        if (sender === 'assistant') {
-            const regenBtn = document.createElement('button');
-            regenBtn.className = 'action-btn regen-btn';
-            regenBtn.title = 'Regenerate';
-            regenBtn.innerHTML = getRegenerateIconSvg();
-            regenBtn.addEventListener('click', async (e) => {
-                e.stopPropagation();
-                this.handleRegenerate(div, text);
-            });
-            actionsDiv.appendChild(regenBtn);
-
-            const ttsBtn = document.createElement('button');
-            ttsBtn.className = 'action-btn tts-btn';
-            ttsBtn.title = 'Play TTS';
-            ttsBtn.innerHTML = getPlayIconSvg();
-            ttsBtn.addEventListener('click', async (e) => {
-                e.stopPropagation();
-                await this.handleTtsPlay(ttsBtn, text);
-            });
-            actionsDiv.appendChild(ttsBtn);
+    addMessageActions(div, text, sender, metrics = null) {
+        let actionsDiv = div.querySelector('.message-actions');
+        if (!actionsDiv) {
+            actionsDiv = document.createElement('div');
+            actionsDiv.className = 'message-actions';
+            div.appendChild(actionsDiv);
         }
 
-        div.appendChild(actionsDiv);
+        let buttonsGroup = actionsDiv.querySelector('.action-buttons-group');
+        if (!buttonsGroup) {
+            buttonsGroup = document.createElement('div');
+            buttonsGroup.className = 'action-buttons-group';
+            actionsDiv.appendChild(buttonsGroup);
+
+            const copyBtn = document.createElement('button');
+            copyBtn.className = 'action-btn copy-btn';
+            copyBtn.title = 'Copy';
+            copyBtn.innerHTML = getCopyIconSvg();
+            copyBtn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                try {
+                    const cleanText = stripThinkingTags(text);
+                    await navigator.clipboard.writeText(cleanText);
+                    copyBtn.innerHTML = getSuccessIconSvg();
+                    copyBtn.title = 'Copied!';
+                    setTimeout(() => {
+                        copyBtn.innerHTML = getCopyIconSvg();
+                        copyBtn.title = 'Copy';
+                    }, 1500);
+                } catch (error) {
+                    console.warn('Failed to copy to clipboard:', error);
+                    const cleanText = stripThinkingTags(text);
+                    this.fallbackCopyToClipboard(cleanText);
+                    copyBtn.innerHTML = getSuccessIconSvg();
+                    copyBtn.title = 'Copied!';
+                    setTimeout(() => {
+                        copyBtn.innerHTML = getCopyIconSvg();
+                        copyBtn.title = 'Copy';
+                    }, 1500);
+                }
+            });
+            buttonsGroup.appendChild(copyBtn);
+
+            if (sender === 'assistant') {
+                const regenBtn = document.createElement('button');
+                regenBtn.className = 'action-btn regen-btn';
+                regenBtn.title = 'Regenerate';
+                regenBtn.innerHTML = getRegenerateIconSvg();
+                regenBtn.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    this.handleRegenerate(div, text);
+                });
+                buttonsGroup.appendChild(regenBtn);
+
+                const ttsBtn = document.createElement('button');
+                ttsBtn.className = 'action-btn tts-btn';
+                ttsBtn.title = 'Play TTS';
+                ttsBtn.innerHTML = getPlayIconSvg();
+                ttsBtn.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    await this.handleTtsPlay(ttsBtn, text);
+                });
+                buttonsGroup.appendChild(ttsBtn);
+            }
+        }
+
+        // Handle metrics badges (Speed & Cost) for assistant messages
+        if (sender === 'assistant' && metrics) {
+            let metricsContainer = actionsDiv.querySelector('.message-metrics-badge');
+            if (!metricsContainer) {
+                metricsContainer = document.createElement('div');
+                metricsContainer.className = 'message-metrics-badge';
+                actionsDiv.appendChild(metricsContainer);
+            }
+            metricsContainer.innerHTML = '';
+
+            const speedVal = metrics.speed || 0;
+            const costVal = metrics.cost || 0;
+            const durationVal = metrics.durationInSeconds ? metrics.durationInSeconds.toFixed(1) : '0.0';
+            const tokensVal = metrics.completionTokens || metrics.totalTokens || 0;
+            const promptTokensVal = metrics.promptTokens || 0;
+
+            // Speed Pill
+            const speedPill = document.createElement('span');
+            speedPill.className = 'metric-pill metric-speed';
+            speedPill.title = `Speed: ${speedVal.toFixed(1)} tokens/sec (Tokens: ${tokensVal} | Duration: ${durationVal}s)`;
+            speedPill.innerHTML = `${getSpeedIconSvg()}<span>${formatSpeed(speedVal)}</span>`;
+            metricsContainer.appendChild(speedPill);
+
+            // Cost Pill
+            const costPill = document.createElement('span');
+            costPill.className = 'metric-pill metric-cost';
+            costPill.title = `Cost: $${costVal.toFixed(6)} (Prompt: ${promptTokensVal} tok | Completion: ${tokensVal} tok)`;
+            costPill.innerHTML = `${getCostIconSvg()}<span>${formatCost(costVal)}</span>`;
+            metricsContainer.appendChild(costPill);
+        }
     }
 
     async loadTtsModels() {
         try {
             const result = await chrome.storage.local.get('ttsModels');
-            this.ttsModels = result.ttsModels || [];
+            let ttsModelsList = result.ttsModels || [];
+            if (ttsModelsList.length === 0) {
+                ttsModelsList = [
+                    {
+                        id: 'srp_auto',
+                        label: 'Smart Reader Pro - 🌐 Auto (ავტომატური ენა)',
+                        provider: 'smart-reader-pro',
+                        serverEndpoint: 'https://smart-reader-pro.vercel.app/api/tts',
+                        apiKey: '',
+                        defaultVoice: 'auto',
+                        model: 'edge-tts',
+                        responseFormat: 'mp3',
+                        speed: 1.0,
+                        price: 0,
+                        isDefault: true
+                    },
+                    {
+                        id: 'srp_eka_ka',
+                        label: 'Smart Reader Pro - 🇬🇪 ეკა (ქართული)',
+                        provider: 'smart-reader-pro',
+                        serverEndpoint: 'https://smart-reader-pro.vercel.app/api/tts',
+                        apiKey: '',
+                        defaultVoice: 'ka-GE-EkaNeural',
+                        model: 'edge-tts',
+                        responseFormat: 'mp3',
+                        speed: 1.0,
+                        price: 0,
+                        isDefault: false
+                    },
+                    {
+                        id: 'srp_giorgi_ka',
+                        label: 'Smart Reader Pro - 🇬🇪 გიორგი (ქართული)',
+                        provider: 'smart-reader-pro',
+                        serverEndpoint: 'https://smart-reader-pro.vercel.app/api/tts',
+                        apiKey: '',
+                        defaultVoice: 'ka-GE-GiorgiNeural',
+                        model: 'edge-tts',
+                        responseFormat: 'mp3',
+                        speed: 1.0,
+                        price: 0,
+                        isDefault: false
+                    },
+                    {
+                        id: 'srp_jenny_en',
+                        label: 'Smart Reader Pro - 🇺🇸 Jenny (English)',
+                        provider: 'smart-reader-pro',
+                        serverEndpoint: 'https://smart-reader-pro.vercel.app/api/tts',
+                        apiKey: '',
+                        defaultVoice: 'en-US-JennyNeural',
+                        model: 'edge-tts',
+                        responseFormat: 'mp3',
+                        speed: 1.0,
+                        price: 0,
+                        isDefault: false
+                    },
+                    {
+                        id: 'srp_svetlana_ru',
+                        label: 'Smart Reader Pro - 🇷🇺 Svetlana (Русский)',
+                        provider: 'smart-reader-pro',
+                        serverEndpoint: 'https://smart-reader-pro.vercel.app/api/tts',
+                        apiKey: '',
+                        defaultVoice: 'ru-RU-SvetlanaNeural',
+                        model: 'edge-tts',
+                        responseFormat: 'mp3',
+                        speed: 1.0,
+                        price: 0,
+                        isDefault: false
+                    }
+                ];
+                chrome.storage.local.set({ ttsModels: ttsModelsList });
+            } else if (!ttsModelsList.some(m => m.id === 'srp_auto' || (m.defaultVoice === 'auto' && m.provider === 'smart-reader-pro'))) {
+                const autoModel = {
+                    id: 'srp_auto',
+                    label: 'Smart Reader Pro - 🌐 Auto (ავტომატური ენა)',
+                    provider: 'smart-reader-pro',
+                    serverEndpoint: 'https://smart-reader-pro.vercel.app/api/tts',
+                    apiKey: '',
+                    defaultVoice: 'auto',
+                    model: 'edge-tts',
+                    responseFormat: 'mp3',
+                    speed: 1.0,
+                    price: 0,
+                    isDefault: true
+                };
+                ttsModelsList = ttsModelsList.map(m => ({ ...m, isDefault: false }));
+                ttsModelsList.unshift(autoModel);
+                chrome.storage.local.set({ ttsModels: ttsModelsList });
+            }
+            this.ttsModels = ttsModelsList;
             this.selectedTtsModelId = this.ttsModels.find(m => m.isDefault)?.id || (this.ttsModels.length > 0 ? this.ttsModels[0].id : null);
         } catch (error) {
             console.error('Error loading TTS models:', error);
@@ -1555,23 +2084,29 @@ class ChatController {
     }
 
     async handleTtsPlay(button, text) {
+        // Toggle play/pause if this button is already playing
+        const activePlayer = window.sotaAudioPlayerInstance || (typeof AudioPlayerPopup !== 'undefined' && AudioPlayerPopup.getInstance ? AudioPlayerPopup.getInstance() : null);
+        if (activePlayer && activePlayer.metadata && activePlayer.metadata.sourceButton === button) {
+            activePlayer.togglePlayPause();
+            return;
+        }
+
         button.disabled = true;
-        button.innerHTML = getLoadingIconSvg(); // Optional: show loading
+        button.innerHTML = getLoadingIconSvg(); // Show loading
 
         if (!this.selectedTtsModelId) {
-            this.displayMessage('No TTS model configured. Please add one in Options.', 'system');
+            await this.loadTtsModels();
+        }
+
+        const ttsModel = this.ttsModels.find(m => m.id === this.selectedTtsModelId) || this.ttsModels[0];
+        if (!ttsModel) {
+            this.displayMessage('TTS model not found. Please check Options.', 'system');
             button.disabled = false;
             button.innerHTML = getPlayIconSvg();
             return;
         }
 
-        const ttsModel = this.ttsModels.find(m => m.id === this.selectedTtsModelId);
-        if (!ttsModel) {
-            this.displayMessage('TTS model not found.', 'system');
-            button.disabled = false;
-            button.innerHTML = getPlayIconSvg();
-            return;
-        }
+        const isSrp = ttsModel.provider === 'smart-reader-pro' || !ttsModel.apiKey || (ttsModel.serverEndpoint && ttsModel.serverEndpoint.includes('smart-reader-pro')) || (ttsModel.model && ttsModel.model.includes('edge'));
 
         // Strip thinking tags from text before TTS
         const cleanText = stripThinkingTags(text);
@@ -1590,7 +2125,7 @@ class ChatController {
             // Generate TTS for all chunks in parallel
             const ttsPromises = chunks.map(chunk => chrome.runtime.sendMessage({
                 type: 'GENERATE_TTS',
-                payload: { modelId: this.selectedTtsModelId, text: chunk, voice: ttsModel.defaultVoice || 'af_sky' }
+                payload: { modelId: ttsModel.id, text: chunk, voice: ttsModel.defaultVoice || 'auto' }
             }));
 
             const responses = await Promise.all(ttsPromises);
@@ -1598,18 +2133,20 @@ class ChatController {
             // Check for errors
             for (const response of responses) {
                 if (!response.success) {
-                    // Check if error is due to missing master password
-                    if (response.error && response.error.includes('Master password not set')) {
-                        // Prompt user for password
-                        const password = await this.promptForMasterPassword(false);
+                    // Check if error is due to missing master password or decryption failure
+                    const isAuthError = !isSrp && response.error && (
+                        response.error.includes('Master password not set') ||
+                        response.error.includes('API key decryption failed') ||
+                        response.authError
+                    );
+                    if (isAuthError) {
+                        const isRetry = response.error.includes('API key decryption failed');
+                        const password = await this.promptForMasterPassword(
+                            null,
+                            isRetry ? 'Decryption failed. Please enter the correct master password:' : null
+                        );
                         if (password) {
-                            // Initialize crypto with the password
-                            await chrome.runtime.sendMessage({
-                                type: 'SET_MASTER_PASSWORD',
-                                payload: { password }
-                            });
-
-                            // Retry TTS generation
+                            // Retry TTS generation (session already initialized by promptForMasterPassword)
                             return this.handleTtsPlay(button, text);
                         } else {
                             throw new Error('Master password required for TTS');
@@ -1618,6 +2155,9 @@ class ChatController {
                     throw new Error(response.error || 'Failed to generate TTS');
                 }
             }
+
+            // Determine actual resolved voice
+            const resolvedVoice = responses.find(r => r.resolvedVoice)?.resolvedVoice || ttsModel.defaultVoice || 'ka-GE-EkaNeural';
 
             // Create audio objects
             const audioUrls = responses.map((response, index) => {
@@ -1629,19 +2169,27 @@ class ChatController {
                 return URL.createObjectURL(audioBlob);
             });
 
-            const audioPlayerPopup = new AudioPlayerPopup();
-            audioPlayerPopup.load(audioUrls, true);
+            const player = AudioPlayerPopup.getInstance ? AudioPlayerPopup.getInstance() : new AudioPlayerPopup();
+            player.load(audioUrls, {
+                autoplay: true,
+                text: cleanText,
+                chunks: chunks,
+                voice: resolvedVoice,
+                modelLabel: ttsModel.label || 'TTS',
+                sourceButton: button,
+                messageElement: button.closest('.message')
+            });
 
         } catch (error) {
             console.error('TTS playback error:', error);
             this.displayMessage(`TTS error: ${error.message}`, 'system');
+            button.innerHTML = getPlayIconSvg();
         } finally {
             button.disabled = false;
-            button.innerHTML = getPlayIconSvg();
         }
     }
 
-    async promptForMasterPassword(isNewPassword = false) {
+    async promptForMasterPassword(isNewPassword = null, customErrorMessage = null) {
         return new Promise(async (resolve) => {
             // Check rate limit first
             try {
@@ -1658,12 +2206,25 @@ class ChatController {
                 return;
             }
 
+            let hasEncryptedModels = false;
+            if (isNewPassword === null) {
+                try {
+                    const localData = await chrome.storage.local.get(['masterPasswordHash', 'models', 'ttsModels']);
+                    const hasHash = !!localData.masterPasswordHash;
+                    hasEncryptedModels = [...(localData.models || []), ...(localData.ttsModels || [])]
+                        .some(m => m.apiKey && typeof m.apiKey === 'string' && m.apiKey.startsWith('enc::'));
+                    isNewPassword = !hasHash && !hasEncryptedModels;
+                } catch (e) {
+                    isNewPassword = false;
+                }
+            }
+
             const promptContainer = document.createElement('div');
             promptContainer.id = 'master-password-prompt';
-            promptContainer.className = 'master-password-prompt-container';
+            promptContainer.className = 'master-password-prompt-container password-modal-overlay';
 
             const promptBox = document.createElement('div');
-            promptBox.className = 'master-password-prompt-box';
+            promptBox.className = 'master-password-prompt-box password-modal';
 
             const title = document.createElement('h3');
             title.textContent = isNewPassword ? 'Create Master Password' : 'Master Password Required';
@@ -1673,14 +2234,23 @@ class ChatController {
             description.style.color = 'var(--text-color-secondary)';
             description.textContent = isNewPassword ?
                 'Create a strong password to protect your API keys' :
-                'Enter your master password to continue';
+                'Enter your master password to unlock your API keys';
 
             const input = document.createElement('input');
             input.type = 'password';
             input.placeholder = isNewPassword ? 'Create a strong password' : 'Enter your master password';
 
+            const errorMessage = document.createElement('div');
+            errorMessage.className = 'password-errors';
+            errorMessage.style.fontSize = '0.85em';
+            errorMessage.style.color = 'var(--error-color, #d32f2f)';
+            errorMessage.style.marginTop = '8px';
+            if (customErrorMessage) {
+                errorMessage.textContent = customErrorMessage;
+            }
+
             // Strength meter for new passwords
-            let strengthMeter, strengthLabel, errorMessage, confirmInput;
+            let strengthMeter, strengthLabel, confirmInput;
             if (isNewPassword) {
                 strengthMeter = document.createElement('div');
                 strengthMeter.className = 'password-strength-meter';
@@ -1694,12 +2264,6 @@ class ChatController {
                 strengthLabel.style.fontSize = '0.85em';
                 strengthLabel.style.marginTop = '4px';
 
-                errorMessage = document.createElement('div');
-                errorMessage.className = 'password-errors';
-                errorMessage.style.fontSize = '0.85em';
-                errorMessage.style.color = 'var(--error-color, #d32f2f)';
-                errorMessage.style.marginTop = '8px';
-
                 confirmInput = document.createElement('input');
                 confirmInput.type = 'password';
                 confirmInput.placeholder = 'Confirm password';
@@ -1709,7 +2273,6 @@ class ChatController {
                 input.addEventListener('input', () => {
                     const validation = this.passwordValidator.validate(input.value);
 
-                    // Update strength meter
                     const colors = {
                         'Very Weak': '#d32f2f',
                         'Weak': '#f57c00',
@@ -1723,7 +2286,6 @@ class ChatController {
                     strengthLabel.textContent = validation.strengthLabel ? `Strength: ${validation.strengthLabel}` : '';
                     strengthLabel.style.color = colors[validation.strengthLabel] || '#666';
 
-                    // Display errors
                     if (validation.errors.length > 0 && input.value.length > 0) {
                         errorMessage.innerHTML = validation.errors.map(err => `• ${err}`).join('<br>');
                     } else {
@@ -1732,13 +2294,79 @@ class ChatController {
                 });
             }
 
-            const submitBtn = document.createElement('button');
-            submitBtn.textContent = isNewPassword ? 'Create Password' : 'Submit';
-            submitBtn.className = 'primary';
+            const buttonContainer = document.createElement('div');
+            buttonContainer.className = 'modal-buttons';
+            buttonContainer.style.display = 'flex';
+            buttonContainer.style.gap = '10px';
+            buttonContainer.style.marginTop = '16px';
+            buttonContainer.style.justifyContent = 'flex-end';
+            buttonContainer.style.alignItems = 'center';
 
             const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
             cancelBtn.textContent = 'Cancel';
-            cancelBtn.className = 'secondary';
+            cancelBtn.className = 'secondary cancel-btn';
+
+            const submitBtn = document.createElement('button');
+            submitBtn.type = 'button';
+            submitBtn.textContent = isNewPassword ? 'Create Password' : 'Unlock';
+            submitBtn.className = 'primary submit-btn';
+
+            buttonContainer.appendChild(cancelBtn);
+            buttonContainer.appendChild(submitBtn);
+
+            // Forgot password reset action for existing passwords
+            let resetContainer = null;
+            if (!isNewPassword) {
+                resetContainer = document.createElement('div');
+                resetContainer.style.marginTop = '12px';
+                resetContainer.style.textAlign = 'center';
+
+                const resetLink = document.createElement('a');
+                resetLink.href = '#';
+                resetLink.textContent = 'Forgot password? Reset master password';
+                resetLink.style.fontSize = '0.85em';
+                resetLink.style.color = 'var(--text-color-secondary, #888)';
+                resetLink.style.textDecoration = 'underline';
+                resetLink.style.cursor = 'pointer';
+
+                resetLink.addEventListener('click', async (e) => {
+                    e.preventDefault();
+                    const confirmed = confirm(
+                        "⚠️ RESET MASTER PASSWORD WARNING ⚠️\n\n" +
+                        "If you forgot your master password, you can reset it.\n\n" +
+                        "IMPORTANT:\n" +
+                        "• All saved API keys will be cleared (they cannot be decrypted without the old password).\n" +
+                        "• All your model configurations, endpoints, settings, and prompts are fully preserved.\n" +
+                        "• You will be able to set a new password and re-enter your API keys.\n\n" +
+                        "Do you want to proceed with resetting your master password?"
+                    );
+                    if (!confirmed) return;
+
+                    try {
+                        const storage = await chrome.storage.local.get(['models', 'ttsModels']);
+                        const models = (storage.models || []).map(m => ({ ...m, apiKey: '' }));
+                        const ttsModels = (storage.ttsModels || []).map(m => ({ ...m, apiKey: '' }));
+
+                        await chrome.storage.local.set({ models, ttsModels });
+                        await chrome.storage.local.remove('masterPasswordHash');
+                        await chrome.storage.session.remove(['masterPassword', 'sessionMasterPassword', 'derivedKeyMaterial']);
+
+                        try {
+                            await chrome.runtime.sendMessage({ type: 'LOCK_SESSION' });
+                        } catch (err) {}
+
+                        promptContainer.remove();
+                        const newPwd = await this.promptForMasterPassword(true, 'Master password reset. Please create a new master password:');
+                        resolve(newPwd);
+                    } catch (err) {
+                        console.error('Error resetting master password:', err);
+                        errorMessage.textContent = 'Failed to reset: ' + err.message;
+                    }
+                });
+
+                resetContainer.appendChild(resetLink);
+            }
 
             const handleSubmit = async () => {
                 const password = input.value;
@@ -1748,29 +2376,49 @@ class ChatController {
                     return;
                 }
 
-                // Validate password strength for new passwords
                 if (isNewPassword) {
                     const validation = this.passwordValidator.validate(password);
                     if (!validation.valid) {
-                        alert('Password does not meet security requirements:\n' + validation.errors.join('\n'));
+                        errorMessage.textContent = 'Password does not meet security requirements:\n' + validation.errors.join('\n');
                         return;
                     }
 
-                    // Check confirmation
                     if (confirmInput && password !== confirmInput.value) {
-                        alert('Passwords do not match');
+                        errorMessage.textContent = 'Passwords do not match';
                         confirmInput.focus();
                         return;
                     }
-
-                    // Reset attempts on successful password creation
-                    await this.passwordValidator.resetAttempts();
-                } else {
-                    // For existing password, just check rate limit was already done
                 }
 
-                promptContainer.remove();
-                resolve(password);
+                // Verify with background by attempting to set the session
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Verifying...';
+                try {
+                    const res = await chrome.runtime.sendMessage({
+                        type: 'SET_MASTER_PASSWORD',
+                        payload: { password, isNew: isNewPassword }
+                    });
+
+                    if (res && !res.success) {
+                        await this.passwordValidator.recordFailedAttempt();
+                        errorMessage.textContent = res.error || 'Incorrect master password. Please try again.';
+                        input.value = '';
+                        input.focus();
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = isNewPassword ? 'Create Password' : 'Unlock';
+                        return;
+                    }
+
+                    // Reset attempts on successful verification
+                    await this.passwordValidator.resetAttempts();
+                    promptContainer.remove();
+                    resolve(password);
+                } catch (err) {
+                    console.error('Error verifying master password:', err);
+                    errorMessage.textContent = 'Failed to verify master password. Please try again.';
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = isNewPassword ? 'Create Password' : 'Unlock';
+                }
             };
 
             const handleCancel = () => {
@@ -1806,15 +2454,17 @@ class ChatController {
             if (isNewPassword) {
                 promptBox.appendChild(strengthMeter);
                 promptBox.appendChild(strengthLabel);
-                promptBox.appendChild(errorMessage);
                 promptBox.appendChild(confirmInput);
             }
+            promptBox.appendChild(errorMessage);
 
-            promptBox.appendChild(submitBtn);
-            promptBox.appendChild(cancelBtn);
+            promptBox.appendChild(buttonContainer);
+            if (resetContainer) {
+                promptBox.appendChild(resetContainer);
+            }
             promptContainer.appendChild(promptBox);
 
-            this.elements.chatArea.appendChild(promptContainer);
+            document.body.appendChild(promptContainer);
             input.focus();
         });
     }
@@ -1834,12 +2484,22 @@ class ChatController {
     renderStreamingUpdate() {
         if (!this.streamRenderScheduled) return; // Abort if cancelled
 
-        this.streamRenderScheduled = false;
-
         const text = this.pendingStreamText;
         const messageDiv = this.pendingStreamDiv;
 
-        if (!text || !messageDiv) return;
+        if (!text || !messageDiv) {
+            this.streamRenderScheduled = false;
+            return;
+        }
+
+        // Throttle rendering on very long texts to ~35ms (~28fps) to prevent UI thread lag
+        const now = performance.now();
+        if (text.length > 3000 && this.lastStreamRenderTime && (now - this.lastStreamRenderTime < 35)) {
+            this.streamRenderRequestId = requestAnimationFrame(() => this.renderStreamingUpdate());
+            return;
+        }
+        this.lastStreamRenderTime = now;
+        this.streamRenderScheduled = false;
 
         // Remove loading indicator if present
         const loadingIndicator = messageDiv.querySelector('#loading-indicator');
@@ -1859,6 +2519,11 @@ class ChatController {
         let contentToRender = text;
         if (text.includes(separator)) {
             contentToRender = text.split(separator)[0].replace(/---$/, '').trim();
+        } else if (this.enableSuggestedQuestions) {
+            const headerIndex = contentToRender.search(/(?:^|\n)(?:#{1,4}\s*|\*{1,2})?(?:Suggested|Follow-up|Follow\s*up|Possible|Recommended|Further|Related|Relevant)?\s*Questions?(?:\s+(?:you\s+(?:might|can|could)\s+ask|the\s+user\s+might\s+ask|to\s+consider))?[\*\:]*/i);
+            if (headerIndex !== -1 && headerIndex > contentToRender.length * 0.3) {
+                contentToRender = contentToRender.slice(0, headerIndex).trim();
+            }
         }
 
         const formatted = this.formatMessageContent(contentToRender);
@@ -1875,6 +2540,11 @@ class ChatController {
                     if (isAtBottom) {
                         existingContent.scrollTop = existingContent.scrollHeight;
                     }
+                }
+                const existingPill = existingThinking.querySelector('.thinking-timer-pill');
+                const newPill = formatted.thinkingElement.querySelector('.thinking-timer-pill');
+                if (existingPill && newPill) {
+                    existingPill.textContent = newPill.textContent;
                 }
                 if (formatted.thinkingElement.open && !existingThinking.open) {
                     existingThinking.open = true;
@@ -1900,14 +2570,16 @@ class ChatController {
         }
     }
 
-    finishStreamingMessage(messageDiv, text) {
+    finishStreamingMessage(messageDiv, text, metrics = null) {
         // Cancel any pending render to prevent race conditions (overwriting final state)
         if (this.streamRenderScheduled) {
-            cancelAnimationFrame(this.streamRenderRequestId); // Assuming we save the ID, or we just rely on the flag? 
-            // Actually, we need to track the ID to cancel it. 
-            // If we don't track ID, we can just clear the pending flag and ensure renderStreamingUpdate checks it.
             this.streamRenderScheduled = false;
         }
+        if (this.streamRenderRequestId) {
+            cancelAnimationFrame(this.streamRenderRequestId);
+            this.streamRenderRequestId = null;
+        }
+        this.lastStreamRenderTime = 0;
         // Also clear the pending data so if a render DOES fire, it knows to abort or uses this logic.
         this.pendingStreamText = null;
         this.pendingStreamDiv = null;
@@ -1940,52 +2612,8 @@ class ChatController {
         mainContent.innerHTML = formatted.html;
         contentWrapper.appendChild(mainContent);
 
-        // Add actions if they don't exist
-        if (!messageDiv.querySelector('.message-actions')) {
-            const actionsDiv = document.createElement('div');
-            actionsDiv.className = 'message-actions';
-
-            // Copy Button
-            const copyBtn = document.createElement('button');
-            copyBtn.className = 'action-btn copy-btn';
-            copyBtn.title = 'Copy';
-            copyBtn.innerHTML = getCopyIconSvg();
-            copyBtn.addEventListener('click', async (e) => {
-                e.stopPropagation();
-                try {
-                    const cleanText = stripThinkingTags(text);
-                    await navigator.clipboard.writeText(cleanText);
-                    copyBtn.innerHTML = getSuccessIconSvg();
-                    setTimeout(() => copyBtn.innerHTML = getCopyIconSvg(), 1500);
-                } catch (error) {
-                    this.fallbackCopyToClipboard(stripThinkingTags(text));
-                }
-            });
-            actionsDiv.appendChild(copyBtn);
-
-            // Regen/TTS
-            const regenBtn = document.createElement('button');
-            regenBtn.className = 'action-btn regen-btn';
-            regenBtn.title = 'Regenerate';
-            regenBtn.innerHTML = getRegenerateIconSvg();
-            regenBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                this.handleRegenerate(messageDiv, text);
-            });
-            actionsDiv.appendChild(regenBtn);
-
-            const ttsBtn = document.createElement('button');
-            ttsBtn.className = 'action-btn tts-btn';
-            ttsBtn.title = 'Play TTS';
-            ttsBtn.innerHTML = getPlayIconSvg();
-            ttsBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                this.handleTtsPlay(ttsBtn, text);
-            });
-            actionsDiv.appendChild(ttsBtn);
-
-            messageDiv.appendChild(actionsDiv);
-        }
+        // Add or update message actions with metrics
+        this.addMessageActions(messageDiv, text, 'assistant', metrics);
     }
 
     fallbackCopyToClipboard(text) {
@@ -2058,6 +2686,12 @@ class ChatController {
         messageDiv.classList.add('loading');
         this.elements.chatArea.scrollTop = this.elements.chatArea.scrollHeight;
 
+        if (this.isLocalModel()) {
+            let regenEstTokens = Math.max(10, Math.round((originalUserPromptEntry2.content || '').length / 4));
+            if (shouldAnalyzePageContentForRegen) regenEstTokens += 6000;
+            this.startPromptProcessingProgress(messageDiv, regenEstTokens);
+        }
+
         try {
             let response = await chrome.runtime.sendMessage({
                 type: 'REGENERATE_ASSISTANT_RESPONSE',
@@ -2072,15 +2706,21 @@ class ChatController {
                 }
             });
 
-            // Handle master password requirement
-            if (response.error && response.error.includes('Master password not set')) {
-                const password = await this.promptForMasterPassword();
+            // Handle master password requirement or decryption failure
+            const isAuthError = response.error && (
+                response.error.includes('Master password not set') ||
+                response.error.includes('API key decryption failed') ||
+                response.authError
+            );
+
+            if (isAuthError) {
+                const isRetry = response.error.includes('API key decryption failed');
+                const password = await this.promptForMasterPassword(
+                    null,
+                    isRetry ? 'Decryption failed. Please enter the correct master password:' : null
+                );
                 if (password) {
-                    await chrome.runtime.sendMessage({
-                        type: 'SET_MASTER_PASSWORD',
-                        payload: { password }
-                    });
-                    // Retry regeneration
+                    // Retry regeneration (session already initialized by promptForMasterPassword)
                     response = await chrome.runtime.sendMessage({
                         type: 'REGENERATE_ASSISTANT_RESPONSE',
                         payload: {
@@ -2102,7 +2742,13 @@ class ChatController {
                 throw new Error(response.error || 'Unknown error during regeneration.');
             }
 
+            if (response.promptTokens && this.isPromptProcessing) {
+                this.updatePromptProcessingTokens(response.promptTokens);
+            }
+
             let newContent = '';
+            let regenMetrics = null;
+            const regenStartTime = Date.now();
             if (response.streaming) {
                 this.activeStreamId = response.regenerationStreamId; // Track the specific stream ID for regeneration
                 let streamComplete = false;
@@ -2112,9 +2758,16 @@ class ChatController {
                         payload: { regenerationStreamId: response.regenerationStreamId }
                     });
 
+                    if (streamChunk.metrics) {
+                        regenMetrics = streamChunk.metrics;
+                    }
+
                     if (streamChunk.done) {
                         streamComplete = true;
                     } else if (streamChunk.chunk) {
+                        if (this.isPromptProcessing) {
+                            this.stopPromptProcessingProgress(true);
+                        }
                         newContent += streamChunk.chunk;
                         this.updateStreamingMessage(messageDiv, newContent);
                     }
@@ -2124,36 +2777,63 @@ class ChatController {
                     }
                 }
             } else {
-                newContent = response.data;
-            }
-
-            // Process final text for follow-up questions
-            const separator = 'FOLLOW_UP_QUESTIONS---';
-            let mainContent = newContent;
-            let followUpQuestions = [];
-
-            if (newContent.includes(separator)) {
-                const parts = newContent.split(separator);
-                mainContent = parts[0].replace(/---$/, '').trim();
-                const followUpJson = parts[1];
-                try {
-                    const followUpData = JSON.parse(followUpJson);
-                    if (followUpData.questions && Array.isArray(followUpData.questions)) {
-                        followUpQuestions = followUpData.questions;
-                    }
-                } catch (e) {
-                    console.warn('Could not parse follow-up questions JSON:', followUpJson);
+                if (this.isPromptProcessing) {
+                    this.stopPromptProcessingProgress(true);
                 }
+                newContent = response.data;
+                regenMetrics = response.metrics;
             }
+
+            if (!regenMetrics && newContent) {
+                const durationInSeconds = Math.max(0.1, (Date.now() - regenStartTime) / 1000);
+                const completionTokens = Math.max(1, Math.round(newContent.length / 4));
+                const promptTokens = Math.max(1, Math.round((originalUserPromptEntry2.content?.length || 50) / 4));
+                const speed = durationInSeconds > 0 ? (completionTokens / durationInSeconds) : 0;
+                const model = this.models ? this.models.find(m => m.id === this.selectedModelId) : null;
+                let cost = 0;
+                if (model && (model.promptTokenCost || model.completionTokenCost)) {
+                    cost = ((promptTokens / 1000000) * (model.promptTokenCost || 0)) +
+                           ((completionTokens / 1000000) * (model.completionTokenCost || 0));
+                }
+                regenMetrics = {
+                    cost: cost,
+                    speed: speed,
+                    promptTokens: promptTokens,
+                    completionTokens: completionTokens,
+                    totalTokens: promptTokens + completionTokens,
+                    durationInSeconds: durationInSeconds
+                };
+            }
+
+            // Process final text for follow-up questions using resilient parser
+            const parsedResult = this.tryParseFollowUpQuestions(newContent);
+            const mainContent = parsedResult.mainContent;
+            const followUpQuestions = parsedResult.questions;
 
             // Update history and UI with the final content
-            this.conversationHistory.splice(assistantMsgIndex, 1, { role: 'assistant', content: mainContent });
-            this.finishStreamingMessage(messageDiv, mainContent);
+            const regenEntry = { role: 'assistant', content: mainContent, metrics: regenMetrics };
+            if (followUpQuestions.length > 0) {
+                regenEntry.followUpQuestions = followUpQuestions;
+            }
+            this.conversationHistory.splice(assistantMsgIndex, 1, regenEntry);
+            this.finishStreamingMessage(messageDiv, mainContent, regenMetrics);
+            this.saveChat();
             if (followUpQuestions.length > 0 && this.enableSuggestedQuestions) {
                 this.displayFollowUpQuestions(followUpQuestions, messageDiv);
             }
 
+            // Auto-read regenerated response with TTS if enabled
+            if (this.autoReadTts && !this.stopGeneration && mainContent) {
+                const ttsBtn = messageDiv.querySelector('.tts-btn');
+                if (ttsBtn) {
+                    this.handleTtsPlay(ttsBtn, mainContent);
+                }
+            }
+
         } catch (error) {
+            if (this.isPromptProcessing) {
+                this.stopPromptProcessingProgress(false);
+            }
             console.error('Error during regeneration:', error);
             // Restore the original content on error
             this.finishStreamingMessage(messageDiv, originalText);
@@ -2182,6 +2862,9 @@ class ChatController {
                 stopBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12"></rect></svg>';
                 stopBtn.addEventListener('click', () => {
                     this.stopGeneration = true;
+                    if (this.isPromptProcessing) {
+                        this.stopPromptProcessingProgress(false);
+                    }
                     // Also notify the background to cancel the stream
                     if (this.activeStreamId) {
                         chrome.runtime.sendMessage({
@@ -2199,6 +2882,167 @@ class ChatController {
                 stopBtn.style.display = 'none';
             }
             this.elements.sendBtn.style.display = 'block';
+            if (this.isPromptProcessing) {
+                this.stopPromptProcessingProgress(false);
+            }
+        }
+    }
+
+    isLocalModel(modelId = this.selectedModelId) {
+        if (!this.models) return false;
+        const model = this.models.find(m => m.id === modelId);
+        if (!model) return false;
+        const ep = (model.serverEndpoint || model.endpoint || '').toLowerCase();
+        return ep.includes('localhost') || ep.includes('127.0.0.1') || ep.includes('::1') || ep.includes('.local');
+    }
+
+    startPromptProcessingProgress(messageDiv, estimatedTokens, modelId = this.selectedModelId) {
+        this.isPromptProcessing = true;
+        this.promptProcessingStartTime = Date.now();
+        this.promptProcessingEstimatedTokens = estimatedTokens;
+        this.promptProcessingTargetDiv = messageDiv;
+
+        const model = this.models?.find(m => m.id === modelId);
+        const modelKey = model ? (model.id || model.label || 'default') : 'default';
+
+        // Intelligent base speed estimate based on model size/architecture
+        let defaultSpeed = 70;
+        const nameLower = (model?.modelRequestName || model?.label || '').toLowerCase();
+        if (nameLower.includes('27b') || nameLower.includes('32b') || nameLower.includes('70b')) {
+            defaultSpeed = 25;
+        } else if (nameLower.includes('7b') || nameLower.includes('8b') || nameLower.includes('9b') || nameLower.includes('14b')) {
+            defaultSpeed = 50;
+        } else if (nameLower.includes('1b') || nameLower.includes('2b') || nameLower.includes('3b') || nameLower.includes('4b')) {
+            defaultSpeed = 110;
+        }
+
+        let learnedSpeed = defaultSpeed;
+        try {
+            const saved = localStorage.getItem(`lpp_speed_${modelKey}`);
+            if (saved && Number(saved) >= 5 && Number(saved) <= 1000) {
+                learnedSpeed = Number(saved);
+            }
+        } catch (_) {}
+
+        const expectedDurationSec = Math.max(2.0, estimatedTokens / learnedSpeed);
+        this.promptProcessingExpectedDurationSec = expectedDurationSec;
+        this.promptProcessingLearnedSpeed = learnedSpeed;
+
+        const indicator = messageDiv.querySelector('#loading-indicator');
+        if (indicator) {
+            indicator.className = 'local-prompt-progress';
+            indicator.innerHTML = `
+                <div class="lpp-header">
+                    <div class="lpp-badge"><span class="lpp-pulse-dot"></span> Local Model</div>
+                    <div class="lpp-title">Processing Prompt</div>
+                    <div class="lpp-percentage">0%</div>
+                </div>
+                <div class="lpp-bar-track">
+                    <div class="lpp-bar-fill" style="width: 0%"></div>
+                </div>
+                <div class="lpp-footer">
+                    <div class="lpp-tokens">0 / ${estimatedTokens.toLocaleString()} tokens</div>
+                    <div class="lpp-time">⏱️ 0.0s</div>
+                </div>
+            `;
+        }
+
+        if (this.promptProgressTimer) {
+            clearInterval(this.promptProgressTimer);
+        }
+
+        this.promptProgressTimer = setInterval(() => {
+            if (!this.isPromptProcessing) {
+                clearInterval(this.promptProgressTimer);
+                this.promptProgressTimer = null;
+                return;
+            }
+
+            const elapsedMs = Date.now() - this.promptProcessingStartTime;
+            const elapsedSec = elapsedMs / 1000;
+            const expectedDurationSec = this.promptProcessingExpectedDurationSec || 2.0;
+            const estimatedTokens = this.promptProcessingEstimatedTokens || 50;
+            const progressRatio = elapsedSec / expectedDurationSec;
+
+            let percent;
+            if (progressRatio < 1) {
+                percent = Math.min(95, Math.round((1 - Math.pow(1 - Math.min(progressRatio, 0.95), 1.5)) * 95));
+            } else {
+                const overtime = elapsedSec - expectedDurationSec;
+                percent = Math.min(99, Math.round(95 + (1 - Math.exp(-overtime / 8)) * 4));
+            }
+
+            const currentTokens = Math.min(estimatedTokens, Math.round(estimatedTokens * (percent / 100)));
+
+            const currentIndicator = this.promptProcessingTargetDiv?.querySelector('#loading-indicator');
+            if (currentIndicator) {
+                const percentEl = currentIndicator.querySelector('.lpp-percentage');
+                const fillEl = currentIndicator.querySelector('.lpp-bar-fill');
+                const tokensEl = currentIndicator.querySelector('.lpp-tokens');
+                const timeEl = currentIndicator.querySelector('.lpp-time');
+
+                if (percentEl) percentEl.textContent = `${percent}%`;
+                if (fillEl) fillEl.style.width = `${percent}%`;
+                if (tokensEl) tokensEl.textContent = `${currentTokens.toLocaleString()} / ${estimatedTokens.toLocaleString()} tokens`;
+                if (timeEl) timeEl.textContent = `⏱️ ${elapsedSec.toFixed(1)}s`;
+            }
+        }, 100);
+    }
+
+    updatePromptProcessingTokens(actualTokens) {
+        if (!this.isPromptProcessing || !actualTokens || actualTokens <= 0) return;
+        this.promptProcessingEstimatedTokens = actualTokens;
+        const speed = this.promptProcessingLearnedSpeed || 70;
+        this.promptProcessingExpectedDurationSec = Math.max(2.0, actualTokens / speed);
+
+        const currentIndicator = this.promptProcessingTargetDiv?.querySelector('#loading-indicator');
+        if (currentIndicator) {
+            const tokensEl = currentIndicator.querySelector('.lpp-tokens');
+            if (tokensEl) {
+                const percentEl = currentIndicator.querySelector('.lpp-percentage');
+                const percent = percentEl ? parseInt(percentEl.textContent) || 0 : 0;
+                const currentTokens = Math.min(actualTokens, Math.round(actualTokens * (percent / 100)));
+                tokensEl.textContent = `${currentTokens.toLocaleString()} / ${actualTokens.toLocaleString()} tokens`;
+            }
+        }
+    }
+
+    stopPromptProcessingProgress(completedSuccessfully = true) {
+        if (!this.isPromptProcessing) return;
+        this.isPromptProcessing = false;
+
+        if (this.promptProgressTimer) {
+            clearInterval(this.promptProgressTimer);
+            this.promptProgressTimer = null;
+        }
+
+        if (completedSuccessfully && this.promptProcessingTargetDiv) {
+            const elapsedMs = Date.now() - this.promptProcessingStartTime;
+            const elapsedSec = Math.max(0.4, elapsedMs / 1000);
+
+            if (this.promptProcessingEstimatedTokens > 30) {
+                const actualSpeed = Math.round(this.promptProcessingEstimatedTokens / elapsedSec);
+                if (actualSpeed >= 5 && actualSpeed <= 1000) {
+                    try {
+                        const model = this.models?.find(m => m.id === this.selectedModelId);
+                        const modelKey = model ? (model.id || model.label || 'default') : 'default';
+                        localStorage.setItem(`lpp_speed_${modelKey}`, actualSpeed);
+                    } catch (_) {}
+                }
+            }
+
+            const indicator = this.promptProcessingTargetDiv.querySelector('#loading-indicator');
+            if (indicator) {
+                const percentEl = indicator.querySelector('.lpp-percentage');
+                const fillEl = indicator.querySelector('.lpp-bar-fill');
+                const tokensEl = indicator.querySelector('.lpp-tokens');
+                if (percentEl) percentEl.textContent = '100%';
+                if (fillEl) {
+                    fillEl.style.width = '100%';
+                    fillEl.style.background = 'var(--success-color, #10b981)';
+                }
+                if (tokensEl) tokensEl.textContent = `${this.promptProcessingEstimatedTokens.toLocaleString()} / ${this.promptProcessingEstimatedTokens.toLocaleString()} tokens`;
+            }
         }
     }
 
@@ -2329,7 +3173,7 @@ class ChatController {
             this.clearChat();
             this.conversationHistory = messages;
             messages.forEach(msg => {
-                this.displayMessage(msg.content, msg.role);
+                this.displayMessage(msg.content, msg.role, false, msg.metrics);
             });
         }
     }
@@ -2355,7 +3199,10 @@ class ChatController {
         this.elements.chatArea.innerHTML = ''; // Clear existing messages
 
         chat.messages.forEach(msg => {
-            this.displayMessage(msg.content, msg.role);
+            const messageDiv = this.displayMessage(msg.content, msg.role, false, msg.metrics);
+            if (msg.role === 'assistant' && msg.followUpQuestions && msg.followUpQuestions.length > 0 && this.enableSuggestedQuestions) {
+                this.displayFollowUpQuestions(msg.followUpQuestions, messageDiv);
+            }
         });
 
         this.displayMessage(`Loaded chat: ${chat.title} `, 'system');
@@ -2375,6 +3222,12 @@ class ChatController {
             }
             if (namespace === 'local' && changes.enableSuggestedQuestions) {
                 this.enableSuggestedQuestions = changes.enableSuggestedQuestions.newValue !== false;
+            }
+            if (namespace === 'local' && changes.autoReadTts !== undefined) {
+                this.autoReadTts = !!changes.autoReadTts.newValue;
+                if (this.elements.autoReadTtsToggle) {
+                    this.elements.autoReadTtsToggle.checked = this.autoReadTts;
+                }
             }
         });
     }
@@ -2542,6 +3395,33 @@ function getLoadingIconSvg() {
     </svg>`;
 }
 
+function getSpeedIconSvg() {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+    </svg>`;
+}
+
+function getCostIconSvg() {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="12" y1="1" x2="12" y2="23"></line>
+        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
+    </svg>`;
+}
+
+function formatCost(cost) {
+    if (!cost || cost <= 0) return '$0.00';
+    if (cost < 0.0001) return `$${cost.toFixed(6)}`;
+    if (cost < 0.001) return `$${cost.toFixed(5)}`;
+    if (cost < 0.01) return `$${cost.toFixed(4)}`;
+    if (cost < 1) return `$${cost.toFixed(3)}`;
+    return `$${cost.toFixed(2)}`;
+}
+
+function formatSpeed(speed) {
+    if (!speed || isNaN(speed) || speed <= 0) return '0.0 t/s';
+    return `${speed.toFixed(1)} t/s`;
+}
+
 // Export functions for use
 window.getCopyIconSvg = getCopyIconSvg;
 window.getSuccessIconSvg = getSuccessIconSvg;
@@ -2549,6 +3429,10 @@ window.getRegenerateIconSvg = getRegenerateIconSvg;
 window.getPlayIconSvg = getPlayIconSvg;
 window.getPauseIconSvg = getPauseIconSvg;
 window.getLoadingIconSvg = getLoadingIconSvg;
+window.getSpeedIconSvg = getSpeedIconSvg;
+window.getCostIconSvg = getCostIconSvg;
+window.formatCost = formatCost;
+window.formatSpeed = formatSpeed;
 
 window.ChatController = ChatController;
 

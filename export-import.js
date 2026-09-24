@@ -12,9 +12,9 @@ function validateModelSchema(model) {
     if (!model || typeof model !== 'object') return false;
 
     const requiredStringFields = ['label', 'serverEndpoint'];
-    const optionalStringFields = ['id', 'modelRequestName', 'apiKey', 'systemPrompt'];
+    const optionalStringFields = ['id', 'modelRequestName', 'apiKey', 'systemPrompt', 'provider'];
     const boolFields = ['visionSupport', 'thinkSupport', 'webSearchSupport', 'webScrapingSupport', 'isDefault'];
-    const numberFields = ['contextSize', 'promptTokenCost', 'completionTokenCost', 'temperature', 'topP', 'topK', 'webSearchPrice', 'webScrapingPrice'];
+    const numberFields = ['contextSize', 'maxCompletionTokens', 'promptTokenCost', 'completionTokenCost', 'temperature', 'topP', 'topK', 'webSearchPrice', 'webScrapingPrice'];
     const knownFields = new Set([...requiredStringFields, ...optionalStringFields, ...boolFields, ...numberFields]);
 
     // Check required fields

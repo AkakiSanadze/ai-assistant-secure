@@ -1,10 +1,17 @@
-// Background service worker logic will go here 
+// Background Service Worker (ES Module)
+import './config.js';
+import './crypto-utils.js';
+import './activity-logger.js';
+import './lib/pdf.min.js';
+import './rate-limiter.js';
+import './input-validator.js';
 
-importScripts('config.js', 'crypto-utils.js', 'activity-logger.js', 'lib/pdf.min.js', 'rate-limiter.js', 'input-validator.js');
-
-// This should be a securely managed key, not hardcoded.
-let cryptoUtils;
-let sessionMasterPassword = null; // Store master password in memory ONLY (not in storage)
+import { getCryptoUtils, initializeCrypto, lockCryptoSession } from './src/core/crypto.js';
+import { extractTabContent, getAllTabs, getActiveTab } from './src/services/tab-service.js';
+import { searchWeb } from './src/services/web-search.js';
+import { registerStream, getStream, cancelStream } from './src/services/stream-service.js';
+import { callLlmApi } from './src/services/llm-provider.js';
+import { AGENT_SYSTEM_PROMPT, parseToolAction, executeTool, BROWSER_TOOLS } from './src/agent/agent-engine.js';
 
 // Initialize rate limiter manager
 let rateLimiterManager;
@@ -44,60 +51,15 @@ async function loadSecuritySettings() {
 }
 
 // Initialize on startup
-// Initialize on startup
 loadSecuritySettings();
 
-// Restore session from memory-only session storage.
-// MV3 chrome.storage.session is kept in-memory and cleared on browser close.
-chrome.storage.session.get('sessionMasterPassword').then(async (data) => {
-    if (data.sessionMasterPassword) {
-        console.log('Restoring crypto session from session storage...');
-        initializeCrypto(data.sessionMasterPassword, false);
-    }
-}).catch(() => {});
+// Preload crypto utils from derived session material
+getCryptoUtils().catch(() => {});
 
 // Initialize input validator
 const inputValidator = new InputValidator();
 
-// Function to initialize CryptoUtils with a session-based master password.
-// Stored in in-memory session storage so it survives SW suspension.
-async function initializeCrypto(password, saveToStorage = true) {
-    if (password) {
-        sessionMasterPassword = password;
-        cryptoUtils = new CryptoUtils(sessionMasterPassword);
-        console.log('CryptoUtils initialized for the session.');
 
-        if (saveToStorage) {
-            try {
-                await chrome.storage.session.set({ sessionMasterPassword: password });
-                await chrome.storage.session.remove('derivedKeyMaterial'); // Cleanup old plan
-            } catch (e) {
-                console.error('Failed to set session storage:', e);
-            }
-        }
-        return true;
-    } else {
-        console.error('No password provided for initialization.');
-        return false;
-    }
-}
-
-
-
-// Listen for a message to set the master password for the session
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message.type === 'SET_MASTER_PASSWORD') {
-        const success = initializeCrypto(message.payload.password, true);
-        sendResponse({ success });
-    }
-
-    // Update security settings
-    if (message.type === 'UPDATE_SECURITY_SETTINGS') {
-        loadSecuritySettings();
-        sendResponse({ success: true });
-    }
-    // ... other message handlers
-});
 
 // Storage for active streams (streamId -> stream state)
 const activeStreams = {};
@@ -109,7 +71,9 @@ const STREAM_TIMEOUT_MS = 5 * 60 * 1000;
 setInterval(() => {
     const now = Date.now();
     for (const [streamId, ts] of Object.entries(streamTimestamps)) {
-        if (now - ts > STREAM_TIMEOUT_MS) {
+        // Handle both primitive timestamps and object {created, lastAccessed} formats
+        const timestamp = typeof ts === 'object' ? (ts.lastAccessed || ts.created) : ts;
+        if (now - timestamp > STREAM_TIMEOUT_MS) {
             console.warn(`[STREAM_CLEANUP] Removing orphaned stream: ${streamId}`);
             try { activeStreams[streamId]?.reader?.cancel(); } catch (_) {}
             delete activeStreams[streamId];
@@ -259,6 +223,20 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     }
 
     console.log("Extension installed or updated.");
+    try {
+        const stored = await chrome.storage.local.get('ttsModels');
+        if (!stored.ttsModels || stored.ttsModels.length === 0) {
+            await chrome.storage.local.set({ ttsModels: getDefaultSmartReaderModels() });
+            console.log("Default Smart Reader Pro TTS models initialized.");
+        } else if (!stored.ttsModels.some(m => m.id === 'srp_auto' || (m.defaultVoice === 'auto' && m.provider === 'smart-reader-pro'))) {
+            const autoModel = getDefaultSmartReaderModels()[0];
+            const updated = [autoModel, ...stored.ttsModels];
+            await chrome.storage.local.set({ ttsModels: updated });
+            console.log("Smart Reader Pro Auto TTS model added on update.");
+        }
+    } catch (e) {
+        console.warn("Could not check/initialize default TTS models:", e);
+    }
     chrome.contextMenus.create({
         id: "sendToAI",
         title: "Send selected text to AI Assistant",
@@ -351,7 +329,13 @@ const MessageType = {
     GENERATE_TTS: 'GENERATE_TTS', // For TTS requests
     DEBATE_MESSAGE: 'DEBATE_MESSAGE', // For debate model interactions
     EXTRACT_PAGE_CONTEXT: 'EXTRACT_PAGE_CONTEXT', // For extracting page content for debate
-    LOG_DEBATE_ACTIVITY: 'LOG_DEBATE_ACTIVITY' // For logging debate sessions
+    LOG_DEBATE_ACTIVITY: 'LOG_DEBATE_ACTIVITY', // For logging debate sessions
+    // SOTA Autonomous Agent Messages
+    AGENT_RUN_TASK: 'AGENT_RUN_TASK',
+    AGENT_EXTRACT_TAB: 'AGENT_EXTRACT_TAB',
+    AGENT_SEARCH_WEB: 'AGENT_SEARCH_WEB',
+    AGENT_LIST_TABS: 'AGENT_LIST_TABS',
+    AGENT_EXECUTE_TOOL: 'AGENT_EXECUTE_TOOL'
 };
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -397,6 +381,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                     console.error('[BACKGROUND_SCRIPT] Unexpected error in CLOSE_SIDE_PANEL:', error);
                     sendResponse({ success: false, error: 'Unexpected error closing side panel' });
                 }
+                return true;
+
+            case 'FETCH_MODELS_FROM_ENDPOINT':
+                handleFetchModelsFromEndpoint(message.payload)
+                    .then(sendResponse)
+                    .catch(error => {
+                        console.error('[BACKGROUND_SCRIPT] Error in FETCH_MODELS_FROM_ENDPOINT:', error);
+                        sendResponse({ success: false, error: error.message || 'Failed to fetch models' });
+                    });
+                return true;
+
+            case 'TEST_MODEL_ENDPOINT':
+                handleTestModelEndpoint(message.payload)
+                    .then(sendResponse)
+                    .catch(error => {
+                        console.error('[BACKGROUND_SCRIPT] Error in TEST_MODEL_ENDPOINT:', error);
+                        sendResponse({ success: false, error: error.message || 'Failed to test model endpoint' });
+                    });
                 return true;
 
             case MessageType.OPEN_SIDE_PANEL:
@@ -507,17 +509,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             case MessageType.GENERATE_TTS:
                 const { modelId: ttsModelId, text, voice } = message.payload;
                 chrome.storage.local.get('ttsModels', async (data) => {
-                    const ttsModels = data.ttsModels || [];
-                    const model = ttsModels.find(m => m.id === ttsModelId);
+                    let ttsModels = data.ttsModels || [];
+                    if (ttsModels.length === 0) {
+                        ttsModels = getDefaultSmartReaderModels();
+                        await chrome.storage.local.set({ ttsModels });
+                    }
+                    let model = ttsModels.find(m => m.id === ttsModelId);
                     if (!model) {
-                        sendResponse({ success: false, error: 'TTS Model not found' });
-                        return;
+                        model = ttsModels.find(m => m.isDefault) || ttsModels[0] || getDefaultSmartReaderModels()[0];
                     }
                     const ttsResult = await generateSpeech(model, text, voice);
                     if (ttsResult.success) {
                         const arrayBuffer = await ttsResult.audioBlob.arrayBuffer();
                         const audioData = Array.from(new Uint8Array(arrayBuffer));
-                        sendResponse({ success: true, audio: audioData, contentType: ttsResult.contentType });
+                        sendResponse({ success: true, audio: audioData, contentType: ttsResult.contentType, resolvedVoice: ttsResult.resolvedVoice });
                     } else {
                         sendResponse({ success: false, error: ttsResult.error });
                     }
@@ -525,7 +530,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 return true;
 
             case 'CHECK_AUTH_STATUS':
-                sendResponse({ success: true, isAuthenticated: !!sessionMasterPassword });
+                getCryptoUtils().then(utils => {
+                    sendResponse({ success: true, isAuthenticated: !!(utils && utils.masterPassword) });
+                }).catch(err => {
+                    sendResponse({ success: false, isAuthenticated: false, error: err.message });
+                });
                 return true;
 
             case MessageType.DEBATE_MESSAGE:
@@ -560,9 +569,57 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 }
                 return true;
 
+            case 'AGENT_EXTRACT_TAB':
+            case MessageType.AGENT_EXTRACT_TAB:
+                extractTabContent(message.payload?.tabId)
+                    .then(sendResponse)
+                    .catch(err => sendResponse({ success: false, error: err.message }));
+                return true;
+
+            case 'AGENT_SEARCH_WEB':
+            case MessageType.AGENT_SEARCH_WEB:
+                searchWeb(message.payload?.query, message.payload?.maxResults || 5)
+                    .then(sendResponse)
+                    .catch(err => sendResponse({ success: false, error: err.message }));
+                return true;
+
+            case 'AGENT_LIST_TABS':
+            case MessageType.AGENT_LIST_TABS:
+                getAllTabs()
+                    .then(tabs => sendResponse({ success: true, tabs }))
+                    .catch(err => sendResponse({ success: false, error: err.message }));
+                return true;
+
+            case 'AGENT_EXECUTE_TOOL':
+            case MessageType.AGENT_EXECUTE_TOOL:
+                executeTool(message.payload?.tool, message.payload?.args)
+                    .then(sendResponse)
+                    .catch(err => sendResponse({ success: false, error: err.message }));
+                return true;
+
+            case 'SET_MASTER_PASSWORD':
+            case MessageType.SET_MASTER_PASSWORD:
+                initializeCrypto(message.payload?.password, message.payload?.isNew)
+                    .then(result => {
+                        sendResponse(result);
+                    })
+                    .catch(err => sendResponse({ success: false, error: err.message }));
+                return true;
+
+            case 'LOCK_SESSION':
+                lockCryptoSession()
+                    .then(() => sendResponse({ success: true }))
+                    .catch(err => sendResponse({ success: false, error: err.message }));
+                return true;
+
+            case 'UPDATE_SECURITY_SETTINGS':
+                loadSecuritySettings();
+                sendResponse({ success: true });
+                return false;
+
             default:
-                sendResponse({ success: false, error: 'Unknown message type' });
-                break;
+                console.log('[BACKGROUND_SCRIPT] Unhandled or forwarded message type:', message.type);
+                return false;
         }
     } catch (error) {
         console.error('[BACKGROUND_SCRIPT] Unexpected error in message listener:', error);
@@ -577,12 +634,12 @@ async function handleStopStreaming(payload) {
     }
 
     if (activeStreams[streamId]) {
-        // Log the stream activity before closing it
-        await finalizeAndLogStream(streamId);
+        const reader = activeStreams[streamId].reader;
+        // Log the stream activity and calculate metrics before closing it
+        const metrics = await finalizeAndLogStream(streamId);
 
         try {
             console.log(`[BACKGROUND_SCRIPT] Attempting to cancel stream for streamId: ${streamId}`);
-            const reader = activeStreams[streamId]?.reader; // Re-check existence in case finalizeAndLogStream removed it
             if (reader && typeof reader.cancel === 'function') {
                 await reader.cancel();
                 console.log(`[BACKGROUND_SCRIPT] Stream cancelled for streamId: ${streamId}`);
@@ -590,10 +647,9 @@ async function handleStopStreaming(payload) {
         } catch (error) {
             console.warn(`[BACKGROUND_SCRIPT] Error cancelling stream for streamId ${streamId}:`, error);
         } finally {
-            // finalizeAndLogStream already deletes the stream, so this is a safeguard.
             delete activeStreams[streamId];
         }
-        return { success: true };
+        return { success: true, metrics };
     } else {
         console.warn(`[BACKGROUND_SCRIPT] No active stream found to stop for streamId: ${streamId}`);
         return { success: false, error: 'No active stream found to stop.' };
@@ -687,7 +743,7 @@ async function handleSendChatMessage(payload) {
     const enableSuggestedQuestions = storageResult.enableSuggestedQuestions !== false;
 
     if (enableSuggestedQuestions) {
-        systemPromptContent += "\n\nAfter providing your main response, suggest up to three relevant follow-up questions a user might ask. Format these as a concise list.";
+        systemPromptContent += "\n\nAfter providing your main response, suggest up to three relevant follow-up questions a user might ask. Introduce them with the header \"Suggested Questions:\" followed by a concise bullet list (e.g. • Question 1?). Do not add questions if not relevant.";
     }
 
     // Add think instruction if the model supports it
@@ -779,14 +835,32 @@ If you need to think through a complex problem, please do so by wrapping your th
 
     const apiResponse = await makeApiCall(selectedModel, messagesForAPI, enableWebSearch, enableWebScraping);
 
+    // Calculate accurate prompt tokens from all messages sent to API (including page content / transcript / system prompt)
+    let totalPromptChars = 0;
+    for (const msg of messagesForAPI) {
+        if (typeof msg.content === 'string') {
+            totalPromptChars += msg.content.length;
+        } else if (Array.isArray(msg.content)) {
+            for (const part of msg.content) {
+                if (part && part.text) totalPromptChars += part.text.length;
+            }
+        }
+    }
+    const actualPromptTokens = Math.max(10, Math.round(totalPromptChars / 4));
+
     // If it's a streaming response, we need to include streaming: true in the response
     if (apiResponse.success && apiResponse.streaming) {
         // Return streaming info to the caller
         return {
             success: true,
             streaming: true,
-            stream: apiResponse.stream // Make sure to pass the stream object
+            stream: apiResponse.stream, // Make sure to pass the stream object
+            promptTokens: actualPromptTokens
         };
+    }
+
+    if (apiResponse.success) {
+        apiResponse.promptTokens = actualPromptTokens;
     }
 
     // Return regular response for non-streaming
@@ -797,6 +871,135 @@ If you need to think through a complex problem, please do so by wrapping your th
 const MAX_RETRIES = 4;
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 30000; // Cap at 30 seconds to avoid multi-minute waits
+
+function isLocalEndpoint(urlStr) {
+    if (!urlStr) return false;
+    try {
+        const url = new URL(urlStr);
+        return url.hostname === 'localhost' ||
+               url.hostname === '127.0.0.1' ||
+               url.hostname === '[::1]' ||
+               url.hostname.endsWith('.local');
+    } catch (_) {
+        const lower = urlStr.toLowerCase();
+        return lower.includes('localhost') || lower.includes('127.0.0.1');
+    }
+}
+
+function normalizeChatEndpoint(urlStr) {
+    if (!urlStr) return urlStr;
+    let url = urlStr.trim();
+    if (url.endsWith('/chat/completions')) return url;
+    if (url.endsWith('/v1') || url.endsWith('/v1/')) {
+        return url.replace(/\/+$/, '') + '/chat/completions';
+    }
+    if (url.endsWith(':1234') || url.endsWith(':1234/') || url.endsWith(':11434') || url.endsWith(':11434/')) {
+        return url.replace(/\/+$/, '') + '/v1/chat/completions';
+    }
+    return url;
+}
+
+function normalizeModelsEndpoint(urlStr) {
+    if (!urlStr) return urlStr;
+    let url = urlStr.trim();
+    if (url.endsWith('/models')) return url;
+    if (url.includes('/chat/completions')) {
+        return url.replace('/chat/completions', '/models');
+    }
+    if (url.endsWith('/v1') || url.endsWith('/v1/')) {
+        return url.replace(/\/+$/, '') + '/models';
+    }
+    if (url.endsWith(':1234') || url.endsWith(':1234/') || url.endsWith(':11434') || url.endsWith(':11434/')) {
+        return url.replace(/\/+$/, '') + '/v1/models';
+    }
+    return url.replace(/\/+$/, '') + '/models';
+}
+
+async function handleFetchModelsFromEndpoint({ endpoint, apiKey }) {
+    if (!endpoint) throw new Error('Endpoint URL is required');
+    const modelsUrl = normalizeModelsEndpoint(endpoint);
+
+    const headers = { 'Accept': 'application/json' };
+    if (apiKey && apiKey !== 'not-needed') {
+        headers['Authorization'] = `Bearer ${apiKey}`;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+    try {
+        const response = await fetch(modelsUrl, {
+            method: 'GET',
+            headers: headers,
+            signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+
+        const data = await response.json();
+        let modelIds = [];
+        if (Array.isArray(data.data)) {
+            modelIds = data.data.map(m => m.id || m.name).filter(Boolean);
+        } else if (Array.isArray(data.models)) {
+            modelIds = data.models.map(m => m.name || m.id || m.model).filter(Boolean);
+        } else if (Array.isArray(data)) {
+            modelIds = data.map(m => typeof m === 'string' ? m : (m.id || m.name)).filter(Boolean);
+        }
+
+        return { success: true, models: modelIds, count: modelIds.length };
+    } catch (err) {
+        clearTimeout(timeoutId);
+        throw err;
+    }
+}
+
+async function handleTestModelEndpoint({ endpoint, modelName, apiKey }) {
+    if (!endpoint) throw new Error('Endpoint URL is required');
+    if (!modelName) throw new Error('Model name is required');
+    const chatUrl = normalizeChatEndpoint(endpoint);
+
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiKey && apiKey !== 'not-needed') {
+        headers['Authorization'] = `Bearer ${apiKey}`;
+    }
+
+    const startTime = Date.now();
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+    try {
+        const response = await fetch(chatUrl, {
+            method: 'POST',
+            headers: headers,
+            body: JSON.stringify({
+                model: modelName,
+                messages: [{ role: 'user', content: 'Say OK' }],
+                max_tokens: 5,
+                stream: false
+            }),
+            signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+
+        const latency = Date.now() - startTime;
+        if (!response.ok) {
+            let errDetail = `HTTP ${response.status}`;
+            try {
+                const errJson = await response.json();
+                if (errJson?.error?.message) errDetail += `: ${errJson.error.message}`;
+            } catch (_) {}
+            return { success: false, error: errDetail, latency };
+        }
+
+        return { success: true, latency };
+    } catch (err) {
+        clearTimeout(timeoutId);
+        throw err;
+    }
+}
 
 async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScraping) {
     // Check rate limits first (if enabled)
@@ -822,6 +1025,7 @@ async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScra
         }
     }
 
+    const cryptoUtils = await getCryptoUtils();
     if (!cryptoUtils) {
         return { success: false, error: 'Master password not set for this session. Please set it in the chat window.' };
     }
@@ -831,7 +1035,12 @@ async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScra
         decryptedApiKey = await cryptoUtils.decryptApiKey(modelConfig.apiKey);
     } catch (error) {
         console.error('Failed to decrypt API key before making API call:', error);
-        return { success: false, error: 'API key decryption failed. The master password may be incorrect. Please try again.' };
+        await lockCryptoSession();
+        return {
+            success: false,
+            error: 'API key decryption failed. The master password may be incorrect. Please try again.',
+            authError: true
+        };
     }
 
     const apiRequestBody = {
@@ -839,6 +1048,15 @@ async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScra
         messages: messages,
         stream: true
     };
+
+    if (modelConfig.maxCompletionTokens) {
+        apiRequestBody.max_tokens = modelConfig.maxCompletionTokens;
+    }
+
+    // Include usage in streaming responses for supported providers
+    if (modelConfig.serverEndpoint.includes('openai.com') || modelConfig.serverEndpoint.includes('openrouter.ai')) {
+        apiRequestBody.stream_options = { include_usage: true };
+    }
 
     if (modelConfig.temperature !== undefined) apiRequestBody.temperature = modelConfig.temperature;
     if (modelConfig.topP !== undefined) apiRequestBody.top_p = modelConfig.topP;
@@ -851,13 +1069,11 @@ async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScra
         };
     }
 
-    if (enableWebSearch && modelConfig.webSearchSupport) {
+    if (enableWebSearch && modelConfig.webSearchSupport && !isLocalEndpoint(modelConfig.serverEndpoint)) {
         if (modelConfig.serverEndpoint.includes('openrouter.ai')) {
             apiRequestBody.web_search = {};
         } else if (modelConfig.serverEndpoint.includes('venice.ai')) {
             apiRequestBody.venice_parameters.enable_web_search = "on";
-        } else {
-            apiRequestBody.tools = [{ type: 'internet_search' }];
         }
     }
 
@@ -871,12 +1087,18 @@ async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScra
 
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
         try {
-            const response = await fetch(modelConfig.serverEndpoint, {
+            const startTime = Date.now();
+            const targetEndpoint = normalizeChatEndpoint(modelConfig.serverEndpoint);
+            const headers = {
+                'Content-Type': 'application/json'
+            };
+            if (decryptedApiKey && decryptedApiKey !== 'not-needed') {
+                headers['Authorization'] = `Bearer ${decryptedApiKey}`;
+            }
+
+            const response = await fetch(targetEndpoint, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${decryptedApiKey}`
-                },
+                headers: headers,
                 body: JSON.stringify(apiRequestBody)
             });
 
@@ -886,7 +1108,44 @@ async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScra
                 } else {
                     const responseData = await response.json();
                     const assistantReply = responseData.choices?.[0]?.message?.content?.trim() || 'No content in response.';
-                    return { success: true, data: assistantReply };
+                    const durationInSeconds = Math.max(0.1, (Date.now() - startTime) / 1000);
+                    const usage = responseData.usage || {};
+                    const promptTokens = usage.prompt_tokens || messages.reduce((acc, m) => acc + Math.ceil((typeof m.content === 'string' ? m.content.length : 10) / 4), 0);
+                    const completionTokens = usage.completion_tokens || Math.max(1, Math.round(assistantReply.length / 4));
+                    const speed = durationInSeconds > 0 ? (completionTokens / durationInSeconds) : 0;
+
+                    let cost = 0;
+                    if (modelConfig.promptTokenCost || modelConfig.completionTokenCost) {
+                        cost = ((promptTokens / 1000000) * (modelConfig.promptTokenCost || 0)) +
+                               ((completionTokens / 1000000) * (modelConfig.completionTokenCost || 0));
+                    }
+                    if (enableWebSearch && modelConfig.webSearchSupport) {
+                        cost += ((modelConfig.webSearchPrice !== undefined && modelConfig.webSearchPrice !== null ? modelConfig.webSearchPrice : 10) / 1000);
+                    }
+                    if (enableWebScraping && modelConfig.webScrapingSupport) {
+                        cost += ((modelConfig.webScrapingPrice !== undefined && modelConfig.webScrapingPrice !== null ? modelConfig.webScrapingPrice : 10) / 1000);
+                    }
+
+                    const metrics = {
+                        cost: cost,
+                        speed: speed,
+                        promptTokens: promptTokens,
+                        completionTokens: completionTokens,
+                        totalTokens: promptTokens + completionTokens,
+                        durationInSeconds: durationInSeconds
+                    };
+
+                    await logApiCall({
+                        timestamp: new Date(startTime).toISOString(),
+                        modelId: modelConfig.id,
+                        promptTokens: promptTokens,
+                        completionTokens: completionTokens,
+                        cost: cost,
+                        speed: speed,
+                        finishReason: responseData.choices?.[0]?.finish_reason || 'stop'
+                    });
+
+                    return { success: true, data: assistantReply, metrics: metrics };
                 }
             }
 
@@ -961,113 +1220,11 @@ async function handleStreamingResponse(response) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder("utf-8");
 
-    // Check for Venice.ai event-stream format
-    if (response.headers.get('content-type')?.includes('text/event-stream')) {
-        console.log('[DEBUG_VENICE] Detected event-stream. Applying Venice/DeepSeek thinking transformation...');
-
-        const transformedStream = new ReadableStream({
-            async start(controller) {
-                let buffer = '';
-                while (true) {
-                    const { done, value } = await reader.read();
-                    if (done) {
-                        console.log('[DEBUG_VENICE] Stream finished. Final state - thinkingStarted:', controller.thinkingStarted, 'thinkingEnded:', controller.thinkingEnded);
-                        // If thinking was started but not ended, close it now
-                        if (controller.thinkingStarted && !controller.thinkingEnded) {
-                            console.log('[DEBUG_VENICE] Auto-closing thinking tag at end of stream');
-                            const closeTag = 'data: {"choices":[{"delta":{"content":"</think>"}}]}\n\n';
-                            controller.enqueue(new TextEncoder().encode(closeTag));
-                            controller.thinkingEnded = true;
-                        }
-                        console.log('[DEBUG_VENICE] Enqueued auto-close tag, now closing controller');
-                        controller.close();
-                        break;
-                    }
-                    buffer += decoder.decode(value, { stream: true });
-                    const lines = buffer.split('\n');
-                    buffer = lines.pop(); // Keep incomplete line
-
-                    for (const line of lines) {
-                        if (line.trim() === '') continue;
-
-                        // Log the raw line
-                        console.log(`[DEBUG_VENICE_RAW_LINE] ${line}`);
-
-                        if (line.startsWith('data: ')) {
-                            const data = line.substring(6).trim();
-                            if (data === '[DONE]') {
-                                console.log('[DEBUG_VENICE] Received [DONE]');
-                                controller.enqueue(new TextEncoder().encode(line + '\n\n'));
-                                continue;
-                            }
-                            try {
-                                const parsed = JSON.parse(data);
-                                // Log the parsed data
-                                console.log('[DEBUG_VENICE_PARSED_DATA]', parsed);
-
-                                if (parsed.choices && parsed.choices[0] && parsed.choices[0].delta) {
-                                    const delta = parsed.choices[0].delta;
-
-                                    // Log delta for debugging
-                                    console.log('[DEBUG_DEEPSEEK_DELTA]', delta);
-
-                                    // Handle reasoning content (Venice/Deepseek)
-                                    if (delta.reasoning_content) {
-                                        console.log('[DEBUG_DEEPSEEK] Received reasoning_content, thinkingStarted:', controller.thinkingStarted);
-                                        if (!controller.thinkingStarted) {
-                                            delta.reasoning_content = '<think>' + delta.reasoning_content;
-                                            controller.thinkingStarted = true;
-                                            console.log('[DEBUG_DEEPSEEK] Prepended <think> to reasoning_content');
-                                        }
-                                    } else if (delta.content) {
-                                        console.log('[DEBUG_DEEPSEEK] Received content, thinkingStarted:', controller.thinkingStarted, 'thinkingEnded:', controller.thinkingEnded);
-                                        if (controller.thinkingStarted && !controller.thinkingEnded) {
-                                            delta.content = '</think>' + delta.content;
-                                            controller.thinkingEnded = true;
-                                            console.log('[DEBUG_DEEPSEEK] Prepended </think> to content');
-                                        }
-                                    } else {
-                                        console.log('[DEBUG_DEEPSEEK] Received delta with neither reasoning_content nor content');
-                                    }
-                                    console.log('[DEBUG_DEEPSEEK] Modified delta:', delta);
-                                }
-
-                                const originalLine = 'data: ' + JSON.stringify(parsed) + '\n\n';
-                                controller.enqueue(new TextEncoder().encode(originalLine));
-
-                            } catch (e) {
-                                console.error('[DEBUG_VENICE] Failed to parse line data:', data, e);
-                                // enqueue the original line if parsing fails
-                                controller.enqueue(new TextEncoder().encode(line + '\n\n'));
-                            }
-                        } else {
-                            console.log(`[DEBUG_VENICE_NON_DATA_LINE] ${line}`);
-                            // Pass through non-data lines as well
-                            controller.enqueue(new TextEncoder().encode(line + '\n\n'));
-                        }
-                    }
-                }
-            }
-        });
-
-        return {
-            success: true,
-            streaming: true,
-            stream: {
-                reader: transformedStream.getReader(),
-                decoder: new TextDecoder("utf-8")
-            }
-        };
-
-    } else {
-        // Fallback for non-event-stream responses
-        console.log('[DEBUG_FALLBACK] Using fallback streaming, content-type:', response.headers.get('content-type'));
-        return {
-            success: true,
-            streaming: true,
-            stream: { reader, decoder }
-        };
-    }
+    return {
+        success: true,
+        streaming: true,
+        stream: { reader, decoder }
+    };
 }
 
 async function handleRegenerateAssistantResponse(payload) {
@@ -1116,7 +1273,7 @@ async function handleRegenerateAssistantResponse(payload) {
     // The previous code fetched 'models' at line 409. 
 
     if (storageResult.enableSuggestedQuestions !== false) {
-        systemPromptContent += "\n\nAfter providing your main response, suggest up to three relevant follow-up questions a user might ask. Format these questions as a JSON object on a single line, prefixed with \"---FOLLOW_UP_QUESTIONS---\". Example:\n---FOLLOW_UP_QUESTIONS---\n{\"questions\": [\"What is the capital of France?\", \"How tall is the Eiffel Tower?\"]}";
+        systemPromptContent += "\n\nAfter providing your main response, suggest up to three relevant follow-up questions a user might ask. Introduce them with the header \"Suggested Questions:\" followed by a concise bullet list (e.g. • Question 1?). Do not add questions if not relevant.";
     }
 
     // Add think instruction if the model supports it
@@ -1245,24 +1402,35 @@ If you need to think through a complex problem, please do so by wrapping your th
     if (apiResponse.success && apiResponse.streaming) {
         // Store the stream for regeneration - use tabId for uniqueness
         const regenerationStreamId = `regen_${tabIdForRegen || 'no-tab'}_${Date.now()}`;
+        const estimatedPromptTokens = messagesForAPI.reduce((acc, m) => acc + Math.ceil((typeof m.content === 'string' ? m.content.length : 10) / 4), 0);
         activeStreams[regenerationStreamId] = {
             reader: apiResponse.stream.reader,
             decoder: apiResponse.stream.decoder,
-            buffer: apiResponse.stream.initialContent || '', // Start buffer with initial content
+            buffer: apiResponse.stream.initialContent || '',
             initialContent: apiResponse.stream.initialContent || '',
-            initialContentSent: false,
-            streamDone: false
+            startTime: Date.now(),
+            modelId: selectedModel.id,
+            totalChars: 0,
+            completionTokens: 0,
+            enableWebSearch: enableWebSearch,
+            estimatedPromptTokens: estimatedPromptTokens,
+            pendingContent: '',
+            isDone: false,
+            error: null,
+            resolveWait: null,
+            thinkingStarted: false,
+            thinkingEnded: false,
+            usage: null
         };
-        streamTimestamps[regenerationStreamId] = {
-            created: Date.now(),
-            lastAccessed: Date.now()
-        };
+        streamTimestamps[regenerationStreamId] = Date.now();
+        startBackgroundStreamPump(regenerationStreamId);
 
         return {
             success: true,
             streaming: true,
             regenerationStreamId: regenerationStreamId,
-            initialContent: apiResponse.stream.initialContent || '' // Send initial content back immediately
+            initialContent: apiResponse.stream.initialContent || '', // Send initial content back immediately
+            promptTokens: estimatedPromptTokens
         };
     }
 
@@ -1271,72 +1439,170 @@ If you need to think through a complex problem, please do so by wrapping your th
 }
 
 async function handleRegenerationChunk({ regenerationStreamId }) {
-    if (!activeStreams[regenerationStreamId]) {
-        return { success: false, error: 'No active regeneration stream found', done: true };
-    }
+    return await handleStreamChunk({ streamId: regenerationStreamId });
+}
 
-    try {
-        const { reader, decoder, buffer } = activeStreams[regenerationStreamId];
-        const { value, done } = await reader.read();
+/**
+ * Processes complete SSE lines from the buffer and appends extracted tokens
+ * to streamInfo.pendingContent.
+ */
+function processSseBuffer(streamInfo, isFinal = false) {
+    let content = '';
+    let buffer_ = streamInfo.buffer;
+    let newlineIndex;
 
-        if (done) {
-            // Clean up the stream when done
-            const finalBuffer = buffer;
-            delete activeStreams[regenerationStreamId];
-            return { success: true, done: true, chunk: finalBuffer };
-        }
+    while ((newlineIndex = buffer_.indexOf('\n')) !== -1) {
+        const line = buffer_.slice(0, newlineIndex).trim();
+        buffer_ = buffer_.slice(newlineIndex + 1);
 
-        // Decode the chunk and parse it
-        const chunk = decoder.decode(value, { stream: true });
-        let textChunk = '';
-
-        // Handle different streaming formats - this example is for OpenAI style
-        const lines = chunk.split('\n').filter(line => line.trim() !== '');
-
-        for (const line of lines) {
-            const jsonStr = line.startsWith('data: ') ? line.slice(6) : line;
-            if (jsonStr === '[DONE]') continue;
-
+        if (line.startsWith('data:')) {
+            const jsonStr = line.substring(5).trim();
+            if (jsonStr === '[DONE]') {
+                streamInfo.isDone = true;
+                continue;
+            }
             try {
-                const data = JSON.parse(jsonStr);
-                if (data.choices && data.choices[0] && data.choices[0].delta) {
-                    const delta = data.choices[0].delta;
+                const parsed = JSON.parse(jsonStr);
+                if (parsed.choices && parsed.choices[0]) {
+                    const delta = parsed.choices[0].delta;
 
                     // Handle reasoning content (Venice/Deepseek)
-                    if (delta.reasoning_content) {
-                        // Prepend/append tags to make it visible to the UI parser
-                        if (!activeStreams[regenerationStreamId].thinkingStarted) {
-                            textChunk += '<think>';
-                            activeStreams[regenerationStreamId].thinkingStarted = true;
+                    if (delta && delta.reasoning_content) {
+                        if (!streamInfo.thinkingStarted) {
+                            content += '<think>';
+                            streamInfo.thinkingStarted = true;
                         }
-                        textChunk += delta.reasoning_content;
-                    } else if (delta.content) {
-                        // If reasoning was active but now we have normal content, close the tag
-                        if (activeStreams[regenerationStreamId].thinkingStarted && !activeStreams[regenerationStreamId].thinkingEnded) {
-                            textChunk = '</think>' + textChunk;
-                            activeStreams[regenerationStreamId].thinkingEnded = true;
+                        content += delta.reasoning_content;
+                        streamInfo.completionTokens += 1;
+                    } else if (delta && delta.content) {
+                        if (streamInfo.thinkingStarted && !streamInfo.thinkingEnded) {
+                            content += '</think>';
+                            streamInfo.thinkingEnded = true;
                         }
-                        textChunk += delta.content;
+                        content += delta.content;
+                        streamInfo.completionTokens += 1;
+                    }
+
+                    if (parsed.choices[0].finish_reason) {
+                        if (!streamInfo.usage) streamInfo.usage = {};
+                        streamInfo.usage.finish_reason = parsed.choices[0].finish_reason;
+                        if (streamInfo.thinkingStarted && !streamInfo.thinkingEnded) {
+                            content += '</think>';
+                            streamInfo.thinkingEnded = true;
+                        }
                     }
                 }
+                if (parsed.usage) {
+                    streamInfo.usage = { ...streamInfo.usage, ...parsed.usage };
+                }
             } catch (e) {
-                console.warn('Failed to parse streaming regeneration chunk:', jsonStr);
+                // Ignore parsing errors for partial or malformed lines
             }
         }
-
-        // Store the accumulated text
-        activeStreams[regenerationStreamId].buffer += textChunk;
-
-        return {
-            success: true,
-            done: false,
-            chunk: textChunk
-        };
-    } catch (error) {
-        console.error('Error reading from regeneration stream:', error);
-        delete activeStreams[regenerationStreamId];
-        return { success: false, error: error.message, done: true };
     }
+
+    // Process any trailing partial data line if stream is terminating
+    if (isFinal && buffer_.trim().startsWith('data:')) {
+        const jsonStr = buffer_.trim().substring(5).trim();
+        if (jsonStr && jsonStr !== '[DONE]') {
+            let delta = null;
+            try {
+                const parsed = JSON.parse(jsonStr);
+                if (parsed.choices && parsed.choices[0]) {
+                    delta = parsed.choices[0].delta;
+                }
+            } catch (e) {
+                const match = jsonStr.match(/"content"\s*:\s*"((?:[^"\\]|\\.)*)/);
+                if (match) {
+                    try {
+                        delta = { content: JSON.parse('"' + match[1] + '"') };
+                    } catch (err) {
+                        delta = { content: match[1] };
+                    }
+                }
+            }
+            if (delta) {
+                if (delta.reasoning_content) {
+                    if (!streamInfo.thinkingStarted) {
+                        content += '<think>';
+                        streamInfo.thinkingStarted = true;
+                    }
+                    content += delta.reasoning_content;
+                    streamInfo.completionTokens += 1;
+                } else if (delta && delta.content) {
+                    if (streamInfo.thinkingStarted && !streamInfo.thinkingEnded) {
+                        content += '</think>';
+                        streamInfo.thinkingEnded = true;
+                    }
+                    content += delta.content;
+                    streamInfo.completionTokens += 1;
+                }
+            }
+        }
+        buffer_ = '';
+    }
+
+    streamInfo.buffer = buffer_;
+    streamInfo.totalChars = (streamInfo.totalChars || 0) + content.length;
+    streamInfo.pendingContent = (streamInfo.pendingContent || '') + content;
+}
+
+/**
+ * Continuously reads from the network stream in the background as fast as TCP allows,
+ * buffering tokens in memory so the client can pull them in batches without backpressure.
+ */
+function startBackgroundStreamPump(streamId) {
+    const streamInfo = activeStreams[streamId];
+    if (!streamInfo || !streamInfo.reader) return;
+
+    (async () => {
+        try {
+            const { reader, decoder } = streamInfo;
+            while (true) {
+                if (!activeStreams[streamId]) break; // Stream stopped or deleted
+
+                const { value, done } = await reader.read();
+                if (done) {
+                    if (decoder) {
+                        const pending = decoder.decode();
+                        if (pending) streamInfo.buffer += pending;
+                    }
+                    processSseBuffer(streamInfo, true);
+
+                    if (streamInfo.thinkingStarted && !streamInfo.thinkingEnded) {
+                        streamInfo.pendingContent = (streamInfo.pendingContent || '') + '</think>';
+                        streamInfo.thinkingEnded = true;
+                    }
+
+                    streamInfo.isDone = true;
+                    if (streamInfo.resolveWait) {
+                        streamInfo.resolveWait();
+                        streamInfo.resolveWait = null;
+                    }
+                    break;
+                }
+
+                const chunk = decoder.decode(value, { stream: true });
+                streamInfo.buffer += chunk;
+                processSseBuffer(streamInfo, false);
+
+                if (streamInfo.pendingContent && streamInfo.resolveWait) {
+                    streamInfo.resolveWait();
+                    streamInfo.resolveWait = null;
+                }
+            }
+        } catch (err) {
+            console.warn(`[STREAM_PUMP] Stream pump stopped for ${streamId}:`, err.message);
+            if (activeStreams[streamId]) {
+                streamInfo.error = err.message;
+                streamInfo.isDone = true;
+                if (streamInfo.resolveWait) {
+                    streamInfo.resolveWait();
+                    streamInfo.resolveWait = null;
+                }
+            }
+        }
+    })();
 }
 
 // Function to handle reading the next chunk from the stream
@@ -1346,188 +1612,54 @@ async function handleStreamChunk({ streamId }) {
         return { success: false, error: 'No active stream found for this streamId', done: true };
     }
 
-    try {
-        const { reader, decoder } = streamInfo;
-        const { value, done } = await reader.read();
+    // Refresh last accessed timestamp
+    streamTimestamps[streamId] = Date.now();
 
-        if (done) {
-            // Process any remaining content in buffer before finalizing
-            let finalContent = '';
-
-            // FLUSH: Decode any remaining bytes
-            if (decoder) {
-                const pending = decoder.decode();
-                if (pending) streamInfo.buffer += pending;
-            }
-
-            let buffer_ = streamInfo.buffer;
-
-            // Process remaining complete lines
-            let newlineIndex;
-            while ((newlineIndex = buffer_.indexOf('\n')) !== -1) {
-                const line = buffer_.slice(0, newlineIndex).trim();
-                buffer_ = buffer_.slice(newlineIndex + 1);
-
-                if (line.startsWith('data:')) {
-                    const jsonStr = line.substring(5).trim();
-                    if (jsonStr === '[DONE]') {
-                        continue;
-                    }
-                    try {
-                        const parsed = JSON.parse(jsonStr);
-                        if (parsed.choices && parsed.choices[0]) {
-                            const delta = parsed.choices[0].delta;
-                            if (delta && delta.reasoning_content) {
-                                if (!streamInfo.thinkingStarted) {
-                                    finalContent += '<think>';
-                                    streamInfo.thinkingStarted = true;
-                                }
-                                finalContent += delta.reasoning_content;
-                            } else if (delta && delta.content) {
-                                if (streamInfo.thinkingStarted && !streamInfo.thinkingEnded) {
-                                    finalContent += '</think>'; // Append closure
-                                    streamInfo.thinkingEnded = true;
-                                }
-                                finalContent += delta.content;
-                            }
-                        }
-                    } catch (e) {
-                        // Ignore parsing errors
-                    }
-                }
-            }
-
-            // Also try to parse any remaining partial line (without newline at the end)
-            if (buffer_.trim().startsWith('data:')) {
-                const jsonStr = buffer_.trim().substring(5).trim();
-                if (jsonStr && jsonStr !== '[DONE]') {
-                    let delta = null;
-                    try {
-                        const parsed = JSON.parse(jsonStr);
-                        if (parsed.choices && parsed.choices[0]) {
-                            delta = parsed.choices[0].delta;
-                        }
-                    } catch (e) {
-                        // Fallback: Try regex extraction if JSON is truncated
-                        const match = jsonStr.match(/"content"\s*:\s*"((?:[^"\\]|\\.)*)/);
-                        if (match) {
-                            try {
-                                delta = { content: JSON.parse('"' + match[1] + '"') };
-                            } catch (err) {
-                                delta = { content: match[1] };
-                            }
-                        }
-                    }
-
-                    if (delta) {
-                        if (delta && delta.reasoning_content) {
-                            if (!streamInfo.thinkingStarted) {
-                                finalContent += '<think>';
-                                streamInfo.thinkingStarted = true;
-                            }
-                            finalContent += delta.reasoning_content;
-                        } else if (delta && delta.content) {
-                            if (streamInfo.thinkingStarted && !streamInfo.thinkingEnded) {
-                                finalContent += '</think>'; // Append closure
-                                streamInfo.thinkingEnded = true;
-                            }
-                            finalContent += delta.content;
-                        }
-                    }
-                }
-            }
-
-
-            // Ensure thinking tag is closed if stream ends while thinking
-            if (streamInfo.thinkingStarted && !streamInfo.thinkingEnded) {
-                finalContent += '</think>';
-                streamInfo.thinkingEnded = true;
-            }
-
-            await finalizeAndLogStream(streamId);
-            return { success: true, done: true, chunk: finalContent };
-        }
-
-        const chunk = decoder.decode(value, { stream: true });
-        streamInfo.buffer += chunk;
-
-        let content = '';
-        let buffer_ = streamInfo.buffer;
-        let newlineIndex;
-        while ((newlineIndex = buffer_.indexOf('\n')) !== -1) {
-            const line = buffer_.slice(0, newlineIndex).trim();
-            buffer_ = buffer_.slice(newlineIndex + 1);
-
-            if (line.startsWith('data:')) {
-                const jsonStr = line.substring(5).trim();
-                if (jsonStr === '[DONE]') {
-                    await finalizeAndLogStream(streamId);
-                    return { success: true, done: true, chunk: '' };
-                }
-                try {
-                    const parsed = JSON.parse(jsonStr);
-                    if (parsed.choices && parsed.choices[0]) {
-                        const delta = parsed.choices[0].delta;
-
-                        // Handle reasoning content (Venice/Deepseek)
-                        if (delta && delta.reasoning_content) {
-                            // If this is the first piece of reasoning, open the tag
-                            if (!streamInfo.thinkingStarted) {
-                                content += '<think>';
-                                streamInfo.thinkingStarted = true;
-                            }
-                            content += delta.reasoning_content;
-                            streamInfo.completionTokens += 1;
-                        } else if (delta && delta.content) {
-                            // If we were thinking but now have normal content, close the tag
-                            if (streamInfo.thinkingStarted && !streamInfo.thinkingEnded) {
-                                content += '</think>'; // Append closure
-                                streamInfo.thinkingEnded = true;
-                            }
-                            content += delta.content;
-                            streamInfo.completionTokens += 1;
-                        }
-
-                        if (parsed.choices[0].finish_reason) {
-                            if (!streamInfo.usage) streamInfo.usage = {};
-                            streamInfo.usage.finish_reason = parsed.choices[0].finish_reason;
-
-                            // Ensure tag is closed if finish_reason comes but it wasn't closed
-                            if (streamInfo.thinkingStarted && !streamInfo.thinkingEnded) {
-                                content += '</think>';
-                                streamInfo.thinkingEnded = true;
-                            }
-                        }
-                    }
-                    if (parsed.usage) {
-                        streamInfo.usage = { ...streamInfo.usage, ...parsed.usage };
-                    }
-                } catch (e) {
-                    // Ignore parsing errors for now
-                }
-            }
-        }
-        streamInfo.buffer = buffer_;
-
-        return { success: true, done: false, chunk: content };
-    } catch (error) {
-        await finalizeAndLogStream(streamId); // Attempt to log even on error
-        return { success: false, error: error.message, done: true };
+    // If there is no pending content and stream pump is still active, wait for data or completion
+    if (!streamInfo.pendingContent && !streamInfo.isDone && !streamInfo.error) {
+        await new Promise(resolve => {
+            streamInfo.resolveWait = resolve;
+            setTimeout(resolve, 15000); // 15-second safety timeout
+        });
     }
+
+    const chunk = streamInfo.pendingContent || '';
+    streamInfo.pendingContent = '';
+
+    if (streamInfo.isDone) {
+        const metrics = await finalizeAndLogStream(streamId);
+        return {
+            success: !streamInfo.error,
+            error: streamInfo.error,
+            done: true,
+            chunk: chunk,
+            metrics: metrics
+        };
+    }
+
+    return {
+        success: true,
+        done: false,
+        chunk: chunk
+    };
 }
 
 async function finalizeAndLogStream(streamId) {
     const streamInfo = activeStreams[streamId];
-    if (!streamInfo) return; // Already cleaned up or never existed
+    if (!streamInfo) return null; // Already cleaned up or never existed
 
     try {
-        const { startTime, modelId, completionTokens, usage } = streamInfo;
+        const { startTime, modelId, completionTokens, usage, totalChars, estimatedPromptTokens } = streamInfo;
         const endTime = Date.now();
-        const durationInSeconds = (endTime - startTime) / 1000;
+        const durationInSeconds = Math.max(0.1, (endTime - startTime) / 1000);
 
         const finalUsage = usage || {};
-        const promptTokens = finalUsage.prompt_tokens || 0;
-        const finalCompletionTokens = finalUsage.completion_tokens || completionTokens;
+        const promptTokens = finalUsage.prompt_tokens || estimatedPromptTokens || 0;
+        
+        let finalCompletionTokens = finalUsage.completion_tokens;
+        if (!finalCompletionTokens) {
+            finalCompletionTokens = totalChars ? Math.max(1, Math.round(totalChars / 4)) : (completionTokens || 0);
+        }
 
         const speed = durationInSeconds > 0 ? finalCompletionTokens / durationInSeconds : 0;
 
@@ -1537,9 +1669,9 @@ async function finalizeAndLogStream(streamId) {
         const model = models.find(m => m.id === modelId);
 
         let cost = 0;
-        if (model && model.promptTokenCost && model.completionTokenCost) {
-            const promptCost = (promptTokens / 1000000) * model.promptTokenCost;
-            const completionCost = (finalCompletionTokens / 1000000) * model.completionTokenCost;
+        if (model && (model.promptTokenCost || model.completionTokenCost)) {
+            const promptCost = ((promptTokens || 0) / 1000000) * (model.promptTokenCost || 0);
+            const completionCost = ((finalCompletionTokens || 0) / 1000000) * (model.completionTokenCost || 0);
             cost = promptCost + completionCost;
         }
 
@@ -1556,6 +1688,15 @@ async function finalizeAndLogStream(streamId) {
             cost += webScrapingCost;
         }
 
+        const metrics = {
+            cost: cost,
+            speed: speed,
+            promptTokens: promptTokens,
+            completionTokens: finalCompletionTokens,
+            totalTokens: promptTokens + finalCompletionTokens,
+            durationInSeconds: durationInSeconds
+        };
+
         const logData = {
             timestamp: new Date(startTime).toISOString(),
             modelId: modelId,
@@ -1571,8 +1712,10 @@ async function finalizeAndLogStream(streamId) {
         };
 
         await logApiCall(logData);
+        return metrics;
     } catch (error) {
         console.error('Error during stream finalization and logging:', error);
+        return null;
     } finally {
         delete activeStreams[streamId];
     }
@@ -1594,6 +1737,22 @@ async function handleStartStreaming(payload) {
         const response = await handleSendChatMessage(payload);
 
         if (response.success && response.streaming && response.stream) {
+            let promptTokens = response.promptTokens;
+            if (!promptTokens) {
+                promptTokens = 50;
+                if (payload.userPrompt) {
+                    promptTokens += Math.ceil(payload.userPrompt.length / 4);
+                }
+                if (payload.conversationHistory && Array.isArray(payload.conversationHistory)) {
+                    payload.conversationHistory.forEach(m => {
+                        if (m && m.content) {
+                            const len = typeof m.content === 'string' ? m.content.length : JSON.stringify(m.content).length;
+                            promptTokens += Math.ceil(len / 4);
+                        }
+                    });
+                }
+            }
+
             activeStreams[streamId] = {
                 reader: response.stream.reader,
                 decoder: response.stream.decoder,
@@ -1601,10 +1760,22 @@ async function handleStartStreaming(payload) {
                 startTime: Date.now(), // Store start time for speed calculation
                 modelId: modelId, // Store modelId for logging
                 completionTokens: 0, // Initialize token counter
+                totalChars: 0,
+                estimatedPromptTokens: promptTokens,
                 enableWebSearch: payload.enableWebSearch,
-                enableWebScraping: payload.enableWebScraping
+                enableWebScraping: payload.enableWebScraping,
+                pendingContent: '',
+                isDone: false,
+                error: null,
+                resolveWait: null,
+                thinkingStarted: false,
+                thinkingEnded: false,
+                usage: null
             };
-            return { success: true, streaming: true };
+            // Register stream for orphan cleanup
+            streamTimestamps[streamId] = Date.now();
+            startBackgroundStreamPump(streamId);
+            return { success: true, streaming: true, promptTokens: promptTokens };
         } else {
             return response;
         }
@@ -1613,7 +1784,248 @@ async function handleStartStreaming(payload) {
     }
 }
 
-async function generateSpeech(modelConfig, text, voice = 'af_sky', model = 'tts-kokoro', response_format = 'mp3', speed = 1.0) {
+/**
+ * Strip markdown formatting from text before sending to TTS engine.
+ * Prevents the TTS from vocalizing asterisks, hashes, code fences, etc.
+ */
+function stripMarkdown(text) {
+    return text
+        // Remove XML/HTML tags
+        .replace(/<[^>]*>/g, '')
+        // Headers
+        .replace(/#{1,6}\s*/g, '')
+        // Bold
+        .replace(/\*\*(.*?)\*\*/g, '$1')
+        // Italic
+        .replace(/\*(.*?)\*/g, '$1')
+        // Code blocks
+        .replace(/```[\s\S]*?```/g, '')
+        // Inline code
+        .replace(/`(.*?)`/g, '$1')
+        // Links
+        .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1')
+        // Lists
+        .replace(/^\s*[-*+]\s+/gm, '')
+        // Numbered lists
+        .replace(/^\s*\d+\.\s+/gm, '')
+        // Multiple newlines to space
+        .replace(/\n+/g, ' ')
+        // Trim
+        .trim();
+}
+
+function isSmartReaderProModel(modelConfig) {
+    if (!modelConfig) return false;
+    const ep = (modelConfig.serverEndpoint || '').toLowerCase();
+    const mdl = (modelConfig.model || '').toLowerCase();
+    const prv = (modelConfig.provider || '').toLowerCase();
+    const id = (modelConfig.id || '').toLowerCase();
+    const lbl = (modelConfig.label || '').toLowerCase();
+    return prv === 'smart-reader-pro' ||
+           ep.includes('smart-reader-pro') ||
+           ep.includes('/api/tts') ||
+           mdl.includes('edge-tts') ||
+           mdl.includes('smart-reader') ||
+           lbl.includes('smart reader') ||
+           id.startsWith('srp_');
+}
+
+function detectLanguage(text) {
+    if (!text || !text.trim()) return 'ka';
+    const kaCount = (text.match(/[\u10A0-\u10FF]/g) || []).length;
+    const ruCount = (text.match(/[\u0400-\u04FF]/g) || []).length;
+    const latinCount = (text.match(/[a-zA-Z]/g) || []).length;
+    const deCount = (text.match(/[äöüßÄÖÜ]/g) || []).length;
+    const frCount = (text.match(/[éèêëàâùûçœæÉÈÊËÀÂÙÛÇŒÆ]/g) || []).length;
+    const esCount = (text.match(/[áéíóúüñ¿¡ÁÉÍÓÚÜÑ]/g) || []).length;
+
+    if (kaCount > 0 && kaCount >= ruCount && kaCount >= latinCount) return 'ka';
+    if (ruCount > 0 && ruCount > kaCount && ruCount >= latinCount) return 'ru';
+    if (deCount >= 2) return 'de';
+    if (frCount >= 2) return 'fr';
+    if (esCount >= 2) return 'es';
+    if (latinCount > 0) return 'en';
+    return 'ka';
+}
+
+function resolveSmartReaderVoice(text, requestedVoice) {
+    const lang = detectLanguage(text);
+
+    // If 'auto' was explicitly requested or left empty:
+    if (!requestedVoice || requestedVoice === 'auto') {
+        switch (lang) {
+            case 'ka': return 'ka-GE-EkaNeural';
+            case 'ru': return 'ru-RU-SvetlanaNeural';
+            case 'en': return 'en-US-JennyNeural';
+            case 'de': return 'de-DE-KatjaNeural';
+            case 'fr': return 'fr-FR-DeniseNeural';
+            case 'es': return 'es-ES-ElviraNeural';
+            default: return 'ka-GE-EkaNeural';
+        }
+    }
+
+    // Intelligent fallback for language mismatch:
+    // If the chosen voice is Georgian (Eka / Giorgi), but the text has NO Georgian letters at all
+    // and is predominantly English or Russian, automatically pick the native voice for that language!
+    const kaCount = (text.match(/[\u10A0-\u10FF]/g) || []).length;
+    if (requestedVoice.startsWith('ka-') && kaCount === 0) {
+        const isMale = requestedVoice.includes('Giorgi');
+        if (lang === 'en') return isMale ? 'en-US-GuyNeural' : 'en-US-JennyNeural';
+        if (lang === 'ru') return isMale ? 'ru-RU-DmitryNeural' : 'ru-RU-SvetlanaNeural';
+        if (lang === 'de') return 'de-DE-KatjaNeural';
+        if (lang === 'fr') return 'fr-FR-DeniseNeural';
+        if (lang === 'es') return 'es-ES-ElviraNeural';
+    }
+
+    // Fallback for Russian voice when text has NO Cyrillic letters:
+    const ruCount = (text.match(/[\u0400-\u04FF]/g) || []).length;
+    if (requestedVoice.startsWith('ru-') && ruCount === 0) {
+        if (lang === 'ka') return 'ka-GE-EkaNeural';
+        if (lang === 'en') return 'en-US-JennyNeural';
+    }
+
+    return requestedVoice;
+}
+
+function getDefaultSmartReaderModels() {
+    return [
+        {
+            id: 'srp_auto',
+            label: 'Smart Reader Pro - 🌐 Auto (ავტომატური ენა)',
+            provider: 'smart-reader-pro',
+            serverEndpoint: 'https://smart-reader-pro.vercel.app/api/tts',
+            apiKey: '',
+            defaultVoice: 'auto',
+            model: 'edge-tts',
+            responseFormat: 'mp3',
+            speed: 1.0,
+            price: 0,
+            isDefault: true
+        },
+        {
+            id: 'srp_eka_ka',
+            label: 'Smart Reader Pro - 🇬🇪 ეკა (ქართული)',
+            provider: 'smart-reader-pro',
+            serverEndpoint: 'https://smart-reader-pro.vercel.app/api/tts',
+            apiKey: '',
+            defaultVoice: 'ka-GE-EkaNeural',
+            model: 'edge-tts',
+            responseFormat: 'mp3',
+            speed: 1.0,
+            price: 0,
+            isDefault: false
+        },
+        {
+            id: 'srp_giorgi_ka',
+            label: 'Smart Reader Pro - 🇬🇪 გიორგი (ქართული)',
+            provider: 'smart-reader-pro',
+            serverEndpoint: 'https://smart-reader-pro.vercel.app/api/tts',
+            apiKey: '',
+            defaultVoice: 'ka-GE-GiorgiNeural',
+            model: 'edge-tts',
+            responseFormat: 'mp3',
+            speed: 1.0,
+            price: 0,
+            isDefault: false
+        },
+        {
+            id: 'srp_jenny_en',
+            label: 'Smart Reader Pro - 🇺🇸 Jenny (English)',
+            provider: 'smart-reader-pro',
+            serverEndpoint: 'https://smart-reader-pro.vercel.app/api/tts',
+            apiKey: '',
+            defaultVoice: 'en-US-JennyNeural',
+            model: 'edge-tts',
+            responseFormat: 'mp3',
+            speed: 1.0,
+            price: 0,
+            isDefault: false
+        },
+        {
+            id: 'srp_svetlana_ru',
+            label: 'Smart Reader Pro - 🇷🇺 Svetlana (Русский)',
+            provider: 'smart-reader-pro',
+            serverEndpoint: 'https://smart-reader-pro.vercel.app/api/tts',
+            apiKey: '',
+            defaultVoice: 'ru-RU-SvetlanaNeural',
+            model: 'edge-tts',
+            responseFormat: 'mp3',
+            speed: 1.0,
+            price: 0,
+            isDefault: false
+        }
+    ];
+}
+
+async function generateSpeech(modelConfig, text, voice = 'auto', model = 'tts-kokoro', response_format = 'mp3', speed = 1.0) {
+    // Strip markdown formatting before sending to TTS engine
+    const cleanText = stripMarkdown(text);
+    if (!cleanText || !cleanText.trim()) {
+        return { success: false, error: 'Text is empty after stripping markdown.' };
+    }
+
+    // Direct Smart Reader Pro (Edge Neural) engine handler - No API Key or Master Password required!
+    if (isSmartReaderProModel(modelConfig)) {
+        const startTime = Date.now();
+        const initialVoice = voice || modelConfig.defaultVoice || 'auto';
+        const selectedVoice = resolveSmartReaderVoice(cleanText, initialVoice);
+        const playbackSpeed = modelConfig.speed || speed || 1.0;
+
+        let baseEndpoint = modelConfig.serverEndpoint || 'https://smart-reader-pro.vercel.app/api/tts';
+        if (!baseEndpoint.includes('/api/tts')) {
+            baseEndpoint = baseEndpoint.replace(/\/+$/, '') + '/api/tts';
+        }
+
+        const buildUrl = (ep) => `${ep}?text=${encodeURIComponent(cleanText)}&voice=${encodeURIComponent(selectedVoice)}&rate=${encodeURIComponent(playbackSpeed)}`;
+
+        let response;
+        try {
+            response = await fetch(buildUrl(baseEndpoint));
+        } catch (remoteErr) {
+            console.warn('[TTS] Smart Reader Pro remote endpoint failed, trying local fallback:', remoteErr);
+            if (baseEndpoint.includes('smart-reader-pro.vercel.app')) {
+                try {
+                    response = await fetch(buildUrl('http://localhost:8080/api/tts'));
+                } catch (localErr) {
+                    return { success: false, error: `Smart Reader Pro connection failed: ${remoteErr.message || remoteErr}` };
+                }
+            } else {
+                return { success: false, error: `Smart Reader Pro connection failed: ${remoteErr.message || remoteErr}` };
+            }
+        }
+
+        if (response && response.ok) {
+            const audioBlob = await response.blob();
+            const contentType = response.headers.get('Content-Type') || 'audio/mpeg';
+
+            const endTime = Date.now();
+            const durationInSeconds = (endTime - startTime) / 1000;
+            const charCount = cleanText.length;
+            const logData = {
+                timestamp: new Date(startTime).toISOString(),
+                modelId: modelConfig.id,
+                promptTokens: charCount,
+                completionTokens: 0,
+                cost: 0,
+                speed: durationInSeconds > 0 ? charCount / durationInSeconds : 0,
+                finishReason: 'completed'
+            };
+            try {
+                await logApiCall(logData);
+            } catch (_) {}
+
+            return { success: true, audioBlob, contentType, resolvedVoice: selectedVoice };
+        } else {
+            let errorText = `Smart Reader Pro TTS error: ${response ? response.status : 'No response'} ${response ? response.statusText : ''}`;
+            try {
+                const errJson = await response.json();
+                errorText += ` - ${errJson.error || errJson.message || JSON.stringify(errJson)}`;
+            } catch (_) {}
+            return { success: false, error: errorText };
+        }
+    }
+
+    const cryptoUtils = await getCryptoUtils();
     if (!cryptoUtils) {
         return { success: false, error: 'Master password not set for this session. Please set it in the chat window.' };
     }
@@ -1623,11 +2035,16 @@ async function generateSpeech(modelConfig, text, voice = 'af_sky', model = 'tts-
         decryptedApiKey = await cryptoUtils.decryptApiKey(modelConfig.apiKey);
     } catch (error) {
         console.error('Failed to decrypt API key for TTS:', error);
-        return { success: false, error: 'API key decryption failed. The master password may be incorrect. Please try again.' };
+        await lockCryptoSession();
+        return {
+            success: false,
+            error: 'API key decryption failed. The master password may be incorrect. Please try again.',
+            authError: true
+        };
     }
 
     const apiRequestBody = {
-        input: text,
+        input: cleanText,
         model: modelConfig.model || model,
         voice: voice,
         response_format: modelConfig.responseFormat || response_format,
@@ -1799,41 +2216,12 @@ async function handleDebateMessage(payload) {
 }
 
 async function handleExtractPageContext(tabId) {
-    if (!tabId) {
-        return { success: false, error: 'No tab ID provided' };
-    }
-
     try {
-        // Try to get tab info first to check URL
-        const tab = await chrome.tabs.get(tabId);
-        if (!tab || !tab.url) {
-            return { success: false, error: 'Tab not found or no URL' };
-        }
-
-        // Check for restricted URLs
-        if (tab.url.startsWith('chrome://') || tab.url.startsWith('edge://') || tab.url.startsWith('about:')) {
-            return { success: false, error: 'Cannot access restricted URL' };
-        }
-
-        // Execute script to get text
-        const results = await chrome.scripting.executeScript({
-            target: { tabId },
-            func: () => {
-                // Simple text extraction
-                // Can be improved with Readability.js if available, but innerText is a good baseline
-                return document.body.innerText;
-            }
-        });
-
-        if (results && results[0] && results[0].result) {
-            // Clean up text (remove excessive whitespace)
-            const text = results[0].result
-                .replace(/\s+/g, ' ')
-                .trim();
-
-            return { success: true, context: text };
+        const res = await extractTabContent(tabId);
+        if (res.success) {
+            return { success: true, context: res.content, title: res.title, url: res.url };
         } else {
-            return { success: false, error: 'No content extracted' };
+            return { success: false, error: res.error };
         }
     } catch (error) {
         console.error('Error extracting page context:', error);

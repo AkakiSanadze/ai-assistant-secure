@@ -18,6 +18,7 @@ document.addEventListener('DOMContentLoaded', () => {
             themeToggleButton: 'theme-toggle-btn',
             closeSidepanelBtn: 'close-sidepanel-btn',
             shapeWithPageContentToggle: 'shape-with-page-content-toggle',
+            autoReadTtsToggle: 'auto-read-tts-toggle',
             webSearchToggle: 'web-search-toggle', // Added web search toggle
             webScrapingToggle: 'web-scraping-toggle', // Added web scraping toggle
             historyBtn: 'history-btn', // Added history button
@@ -37,7 +38,9 @@ document.addEventListener('DOMContentLoaded', () => {
             debateHost: 'debate-host',
             debateTopic: 'debate-topic',
             debateMemberCount: 'debate-member-count',
-            debateConfigHeader: 'debate-config-header'
+            debateConfigHeader: 'debate-config-header',
+            readTabBtn: 'read-tab-btn',
+            cmdKBtn: 'cmd-k-btn'
         }
     };
 
@@ -62,6 +65,17 @@ document.addEventListener('DOMContentLoaded', () => {
             // Open in new tab
             chrome.tabs.create({ url: chrome.runtime.getURL('app.html') });
         });
+    }
+
+    // Enable smooth horizontal wheel scrolling for prompt chips carousel
+    const promptContainer = document.getElementById('prompt-buttons-container');
+    if (promptContainer) {
+        promptContainer.addEventListener('wheel', (e) => {
+            if (e.deltaY !== 0) {
+                e.preventDefault();
+                promptContainer.scrollLeft += e.deltaY;
+            }
+        }, { passive: false });
     }
 
 });

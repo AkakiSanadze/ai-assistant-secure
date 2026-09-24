@@ -3,6 +3,134 @@
 let models = [];
 let editingModelId = null;
 
+// Provider Presets Definition
+const PROVIDER_PRESETS = {
+    'lm-studio': {
+        label: 'LM Studio - Local',
+        endpoint: 'http://localhost:1234/v1/chat/completions',
+        apiKeyRequired: false,
+        contextSize: 131072,
+        maxCompletionTokens: 4096,
+        promptTokenCost: 0,
+        completionTokenCost: 0,
+        thinkSupport: true,
+        visionSupport: false,
+        webSearchSupport: false,
+        webScrapingSupport: false
+    },
+    'ollama': {
+        label: 'Ollama - Local',
+        endpoint: 'http://localhost:11434/v1/chat/completions',
+        apiKeyRequired: false,
+        contextSize: 131072,
+        maxCompletionTokens: 4096,
+        promptTokenCost: 0,
+        completionTokenCost: 0,
+        thinkSupport: true,
+        visionSupport: false,
+        webSearchSupport: false,
+        webScrapingSupport: false
+    },
+    'openai': {
+        label: 'OpenAI - GPT-4o',
+        endpoint: 'https://api.openai.com/v1/chat/completions',
+        apiKeyRequired: true,
+        contextSize: 128000,
+        maxCompletionTokens: 4096,
+        promptTokenCost: 2.50,
+        completionTokenCost: 10.00,
+        thinkSupport: false,
+        visionSupport: true
+    },
+    'openrouter': {
+        label: 'OpenRouter - Auto',
+        endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+        apiKeyRequired: true,
+        contextSize: 131072,
+        maxCompletionTokens: 4096,
+        promptTokenCost: 1.00,
+        completionTokenCost: 3.00,
+        thinkSupport: true,
+        visionSupport: true
+    },
+    'venice': {
+        label: 'Venice AI',
+        endpoint: 'https://api.venice.ai/api/v1/chat/completions',
+        apiKeyRequired: true,
+        contextSize: 1000000,
+        maxCompletionTokens: 8192,
+        promptTokenCost: 0.20,
+        completionTokenCost: 0.50,
+        thinkSupport: true,
+        visionSupport: true
+    },
+    'groq': {
+        label: 'Groq - Fast',
+        endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+        apiKeyRequired: true,
+        contextSize: 128000,
+        maxCompletionTokens: 4096,
+        promptTokenCost: 0.59,
+        completionTokenCost: 0.79,
+        thinkSupport: true,
+        visionSupport: false
+    },
+    'custom': {
+        label: '',
+        endpoint: '',
+        apiKeyRequired: true,
+        contextSize: '',
+        maxCompletionTokens: '',
+        promptTokenCost: '',
+        completionTokenCost: '',
+        thinkSupport: false,
+        visionSupport: false
+    }
+};
+
+// Check if an endpoint is local (LM Studio, Ollama, localhost, etc.)
+function isLocalEndpoint(urlStr) {
+    if (!urlStr) return false;
+    try {
+        const parsed = new URL(urlStr);
+        const host = parsed.hostname.toLowerCase();
+        return host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host.startsWith('192.168.') || host.startsWith('10.');
+    } catch {
+        return false;
+    }
+}
+
+// Normalize chat completions endpoint
+function normalizeChatEndpoint(urlStr) {
+    if (!urlStr) return urlStr;
+    let url = urlStr.trim();
+    if (url.endsWith('/chat/completions')) return url;
+    if (url.endsWith('/v1') || url.endsWith('/v1/')) {
+        return url.replace(/\/+$/, '') + '/chat/completions';
+    }
+    if (url.endsWith(':1234') || url.endsWith(':1234/') || url.endsWith(':11434') || url.endsWith(':11434/')) {
+        return url.replace(/\/+$/, '') + '/v1/chat/completions';
+    }
+    return url;
+}
+
+// Normalize models listing endpoint
+function normalizeModelsEndpoint(urlStr) {
+    if (!urlStr) return urlStr;
+    let url = urlStr.trim();
+    if (url.endsWith('/models')) return url;
+    if (url.includes('/chat/completions')) {
+        return url.replace('/chat/completions', '/models');
+    }
+    if (url.endsWith('/v1') || url.endsWith('/v1/')) {
+        return url.replace(/\/+$/, '') + '/models';
+    }
+    if (url.endsWith(':1234') || url.endsWith(':1234/') || url.endsWith(':11434') || url.endsWith(':11434/')) {
+        return url.replace(/\/+$/, '') + '/v1/models';
+    }
+    return url.replace(/\/+$/, '') + '/models';
+}
+
 // Function to generate a unique ID (cryptographically secure)
 function generateId() {
     const randomBytes = new Uint8Array(8);
@@ -25,6 +153,43 @@ function removeDuplicateModels(modelsList) {
     }
 
     return uniqueModels;
+}
+
+// Form Alert Helpers
+function showFormAlert(message, type = 'error') {
+    const alertEl = document.getElementById('model-form-alert');
+    if (!alertEl) return;
+    alertEl.className = `form-inline-alert ${type}`;
+    alertEl.innerHTML = message;
+    alertEl.style.display = 'block';
+    alertEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function clearFormAlert() {
+    const alertEl = document.getElementById('model-form-alert');
+    if (alertEl) {
+        alertEl.style.display = 'none';
+        alertEl.innerHTML = '';
+        alertEl.className = 'form-inline-alert';
+    }
+}
+
+// Update API Key requirement indicator depending on endpoint
+function updateApiKeyRequirements(endpointUrl) {
+    const isLocal = isLocalEndpoint(endpointUrl);
+    const apiKeyLabel = document.getElementById('api-key-label');
+    const apiKeyHint = document.getElementById('api-key-hint');
+    const apiKeyInput = document.getElementById('api-key');
+
+    if (apiKeyLabel) {
+        apiKeyLabel.textContent = isLocal ? 'API Key (Optional for Local):' : 'API Key*:';
+    }
+    if (apiKeyHint) {
+        apiKeyHint.textContent = isLocal ? 'Optional for local servers (LM Studio, Ollama). Leave blank if not required.' : 'Required for cloud AI providers.';
+    }
+    if (apiKeyInput) {
+        apiKeyInput.placeholder = isLocal ? 'Not needed (leave blank for local)' : 'Enter your API key';
+    }
 }
 
 // Load and display models
@@ -114,39 +279,51 @@ async function handleEditModel(model) {
         formTitle.textContent = 'Edit Model';
 
         editingModelId = model.id;
+        clearFormAlert();
+
+        // Reset test status badge
+        const badge = document.getElementById('test-status-badge');
+        if (badge) badge.style.display = 'none';
+
+        // Clear preset chip selection
+        document.querySelectorAll('.preset-chip').forEach(c => c.classList.remove('active'));
 
         let decryptedApiKey = '';
         if (model.apiKey) {
             try {
                 decryptedApiKey = await localCryptoUtils.decryptApiKey(model.apiKey);
+                if (decryptedApiKey === 'not-needed') {
+                    decryptedApiKey = '';
+                }
             } catch (decryptionError) {
                 console.warn(`Could not decrypt API key for model "${model.label}". It is likely corrupted. Please re-enter and save.`);
-                // API key field will be left blank.
             }
         }
 
         const modelForm = document.getElementById('model-form');
         modelForm.elements['model-id'].value = model.id;
-        modelForm.elements['label'].value = model.label;
-        modelForm.elements['modelRequestName'].value = model.modelRequestName;
-        modelForm.elements['serverEndpoint'].value = model.serverEndpoint;
+        modelForm.elements['label'].value = model.label || '';
+        modelForm.elements['modelRequestName'].value = model.modelRequestName || '';
+        modelForm.elements['serverEndpoint'].value = model.serverEndpoint || '';
         modelForm.elements['contextSize'].value = model.contextSize || '';
-        modelForm.elements['promptTokenCost'].value = model.promptTokenCost || '';
-        modelForm.elements['completionTokenCost'].value = model.completionTokenCost || '';
+        modelForm.elements['maxCompletionTokens'].value = model.maxCompletionTokens || '';
+        modelForm.elements['promptTokenCost'].value = model.promptTokenCost !== undefined && model.promptTokenCost !== null ? model.promptTokenCost : '';
+        modelForm.elements['completionTokenCost'].value = model.completionTokenCost !== undefined && model.completionTokenCost !== null ? model.completionTokenCost : '';
         modelForm.elements['temperature'].value = model.temperature !== undefined ? model.temperature : '';
         modelForm.elements['topP'].value = model.topP !== undefined ? model.topP : '';
         modelForm.elements['topK'].value = model.topK !== undefined ? model.topK : '';
         modelForm.elements['apiKey'].value = decryptedApiKey;
         modelForm.elements['systemPrompt'].value = model.systemPrompt || '';
         autoResizeTextarea(document.getElementById('system-prompt'));
-        modelForm.elements['visionSupport'].checked = model.visionSupport;
-        modelForm.elements['thinkSupport'].checked = model.thinkSupport;
-        modelForm.elements['webSearchSupport'].checked = model.webSearchSupport;
-        modelForm.elements['webScrapingSupport'].checked = model.webScrapingSupport;
+        modelForm.elements['visionSupport'].checked = !!model.visionSupport;
+        modelForm.elements['thinkSupport'].checked = !!model.thinkSupport;
+        modelForm.elements['webSearchSupport'].checked = !!model.webSearchSupport;
+        modelForm.elements['webScrapingSupport'].checked = !!model.webScrapingSupport;
         modelForm.elements['webSearchPrice'].value = model.webSearchPrice !== undefined && model.webSearchPrice !== null ? model.webSearchPrice : 10;
         modelForm.elements['webScrapingPrice'].value = model.webScrapingPrice !== undefined && model.webScrapingPrice !== null ? model.webScrapingPrice : 10;
-        modelForm.elements['isDefault'].checked = model.isDefault;
-        autoResizeTextarea(document.getElementById('system-prompt'));
+        modelForm.elements['isDefault'].checked = !!model.isDefault;
+
+        updateApiKeyRequirements(model.serverEndpoint);
     } catch (error) {
         console.error('Error in handleEditModel:', error);
         alert('An error occurred while trying to edit the model. Please check the console for details.');
@@ -170,6 +347,7 @@ async function handleDuplicateModel(modelIdToDuplicate) {
             modelRequestName: modelToDuplicate.modelRequestName,
             serverEndpoint: modelToDuplicate.serverEndpoint,
             contextSize: modelToDuplicate.contextSize,
+            maxCompletionTokens: modelToDuplicate.maxCompletionTokens,
             promptTokenCost: modelToDuplicate.promptTokenCost,
             completionTokenCost: modelToDuplicate.completionTokenCost,
             temperature: modelToDuplicate.temperature,
@@ -211,7 +389,6 @@ async function handleDeleteModel(modelIdToDelete) {
     modelsList = removeDuplicateModels(modelsList);
 
     const modelToDelete = modelsList.find(m => m.id === modelIdToDelete);
-
     const updatedModels = modelsList.filter(model => model.id !== modelIdToDelete);
 
     // If the deleted model was default and there are other models, set the first one as default
@@ -224,7 +401,7 @@ async function handleDeleteModel(modelIdToDelete) {
 }
 
 // Input validation functions
-function validateModelInput(label, modelRequestName, serverEndpoint, apiKey, systemPrompt, contextSize, promptTokenCost, completionTokenCost, temperature, topP, topK) {
+function validateModelInput(label, modelRequestName, serverEndpoint, apiKey, systemPrompt, contextSize, maxCompletionTokens, promptTokenCost, completionTokenCost, temperature, topP, topK) {
     const errors = [];
 
     // Label validation
@@ -252,24 +429,22 @@ function validateModelInput(label, modelRequestName, serverEndpoint, apiKey, sys
         }
     }
 
-    // API key validation
-    if (!apiKey || apiKey.trim().length === 0) {
-        errors.push('API key is required.');
-    } else if (apiKey.length > 1000) {
+    // API key validation: optional for local endpoints
+    const isLocal = isLocalEndpoint(serverEndpoint);
+    if (!isLocal && (!apiKey || apiKey.trim().length === 0)) {
+        errors.push('API key is required for cloud providers.');
+    } else if (apiKey && apiKey.length > 1000) {
         errors.push('API key must be less than 1000 characters.');
     }
-
-    // System prompt validation
-    // Limit removed as per user request
-    /*
-    if (systemPrompt && systemPrompt.length > 10000) {
-        errors.push('System prompt must be less than 10000 characters.');
-    }
-    */
 
     // Context size validation
     if (contextSize && (isNaN(contextSize) || contextSize < 1)) {
         errors.push('Context size must be a number greater than 0.');
+    }
+
+    // Max Completion Tokens validation
+    if (maxCompletionTokens && (isNaN(maxCompletionTokens) || maxCompletionTokens < 1)) {
+        errors.push('Max output tokens must be a number greater than 0.');
     }
 
     // Token cost validation
@@ -318,6 +493,8 @@ function sanitizeInput(input) {
 // Handle form submission (Add/Edit Model)
 async function handleModelFormSubmission(event) {
     event.preventDefault();
+    clearFormAlert();
+
     const modelForm = document.getElementById('model-form');
     const formData = new FormData(modelForm);
     const modelId = formData.get('model-id');
@@ -325,27 +502,29 @@ async function handleModelFormSubmission(event) {
     // Sanitize inputs
     const label = sanitizeInput(formData.get('label'));
     const modelRequestName = sanitizeInput(formData.get('modelRequestName'));
-    const serverEndpoint = sanitizeInput(formData.get('serverEndpoint'));
+    const rawServerEndpoint = sanitizeInput(formData.get('serverEndpoint'));
+    const serverEndpoint = normalizeChatEndpoint(rawServerEndpoint);
     const apiKey = sanitizeInput(formData.get('apiKey'));
     const systemPrompt = sanitizeInput(formData.get('systemPrompt'));
     const contextSize = formData.get('contextSize') ? parseInt(formData.get('contextSize'), 10) : null;
-    const promptTokenCost = formData.get('promptTokenCost') ? parseFloat(formData.get('promptTokenCost')) : null;
-    const completionTokenCost = formData.get('completionTokenCost') ? parseFloat(formData.get('completionTokenCost')) : null;
+    const maxCompletionTokens = formData.get('maxCompletionTokens') ? parseInt(formData.get('maxCompletionTokens'), 10) : null;
+    const promptTokenCost = formData.get('promptTokenCost') ? parseFloat(formData.get('promptTokenCost')) : 0;
+    const completionTokenCost = formData.get('completionTokenCost') ? parseFloat(formData.get('completionTokenCost')) : 0;
     const temperature = formData.get('temperature') ? parseFloat(formData.get('temperature')) : undefined;
     const topP = formData.get('topP') ? parseFloat(formData.get('topP')) : undefined;
     const topK = formData.get('topK') ? parseInt(formData.get('topK'), 10) : undefined;
 
     // Validate inputs
-    const validationErrors = validateModelInput(label, modelRequestName, serverEndpoint, apiKey, systemPrompt, contextSize, promptTokenCost, completionTokenCost, temperature, topP, topK);
+    const validationErrors = validateModelInput(label, modelRequestName, serverEndpoint, apiKey, systemPrompt, contextSize, maxCompletionTokens, promptTokenCost, completionTokenCost, temperature, topP, topK);
     if (validationErrors.length > 0) {
-        alert('Validation errors:\n' + validationErrors.join('\n'));
+        showFormAlert(`<strong>Please fix the following:</strong><br>• ${validationErrors.join('<br>• ')}`, 'error');
         return;
     }
 
     const { getCryptoUtils } = await import('./crypto-manager-options.js');
     const localCryptoUtils = await getCryptoUtils();
     if (!localCryptoUtils) {
-        alert('Master password is required to save a model.');
+        showFormAlert('Master password is required to encrypt and save models.', 'error');
         return;
     }
 
@@ -353,58 +532,63 @@ async function handleModelFormSubmission(event) {
     let currentModels = result.models || [];
     currentModels = removeDuplicateModels(currentModels);
 
+    const isLocal = isLocalEndpoint(serverEndpoint);
+    let finalEncryptedKey = '';
+
     if (modelId && editingModelId === modelId) {
-        // Editing an existing model
+        // Editing existing model
         const modelIndex = currentModels.findIndex(m => m.id === modelId);
-        if (modelIndex !== -1) {
-            const originalModel = currentModels[modelIndex];
-            const apiKey = formData.get('apiKey');
-            let encryptedApiKey;
-
-            if (apiKey) {
-                // If a new API key is provided, encrypt it
-                encryptedApiKey = await localCryptoUtils.encryptApiKey(apiKey);
-            } else {
-                // Otherwise, keep the existing API key
-                encryptedApiKey = originalModel.apiKey;
-            }
-
-            const updatedModel = {
-                id: modelId,
-                label: label,
-                modelRequestName: modelRequestName,
-                serverEndpoint: serverEndpoint,
-                contextSize: contextSize,
-                promptTokenCost: promptTokenCost,
-                completionTokenCost: completionTokenCost,
-                temperature: temperature,
-                topP: topP,
-                topK: topK,
-                apiKey: encryptedApiKey,
-                systemPrompt: systemPrompt,
-                visionSupport: formData.get('visionSupport') === 'on',
-                thinkSupport: formData.get('thinkSupport') === 'on',
-                webSearchSupport: formData.get('webSearchSupport') === 'on',
-                webScrapingSupport: formData.get('webScrapingSupport') === 'on',
-                webSearchPrice: formData.get('webSearchPrice') !== null && formData.get('webSearchPrice') !== '' ? parseFloat(formData.get('webSearchPrice')) : 10,
-                webScrapingPrice: formData.get('webScrapingPrice') !== null && formData.get('webScrapingPrice') !== '' ? parseFloat(formData.get('webScrapingPrice')) : 10,
-                isDefault: formData.get('isDefault') === 'on'
-            };
-
-            if (updatedModel.isDefault) {
-                currentModels = currentModels.map(m => ({ ...m, isDefault: false }));
-            }
-            currentModels[modelIndex] = updatedModel;
-
-        }
-    } else {
-        // Adding a new model
-        const apiKey = formData.get('apiKey');
-        if (!apiKey) {
-            alert('API Key is required for new models.');
+        if (modelIndex === -1) {
+            showFormAlert('Model not found for updating.', 'error');
             return;
         }
-        const encryptedApiKey = await localCryptoUtils.encryptApiKey(apiKey);
+
+        const originalModel = currentModels[modelIndex];
+        if (apiKey) {
+            finalEncryptedKey = await localCryptoUtils.encryptApiKey(apiKey);
+        } else if (isLocal) {
+            finalEncryptedKey = originalModel.apiKey || await localCryptoUtils.encryptApiKey('not-needed');
+        } else {
+            finalEncryptedKey = originalModel.apiKey;
+        }
+
+        const updatedModel = {
+            id: modelId,
+            label: label,
+            modelRequestName: modelRequestName,
+            serverEndpoint: serverEndpoint,
+            contextSize: contextSize,
+            maxCompletionTokens: maxCompletionTokens,
+            promptTokenCost: promptTokenCost,
+            completionTokenCost: completionTokenCost,
+            temperature: temperature,
+            topP: topP,
+            topK: topK,
+            apiKey: finalEncryptedKey,
+            systemPrompt: systemPrompt,
+            visionSupport: formData.get('visionSupport') === 'on',
+            thinkSupport: formData.get('thinkSupport') === 'on',
+            webSearchSupport: formData.get('webSearchSupport') === 'on',
+            webScrapingSupport: formData.get('webScrapingSupport') === 'on',
+            webSearchPrice: formData.get('webSearchPrice') !== null && formData.get('webSearchPrice') !== '' ? parseFloat(formData.get('webSearchPrice')) : 10,
+            webScrapingPrice: formData.get('webScrapingPrice') !== null && formData.get('webScrapingPrice') !== '' ? parseFloat(formData.get('webScrapingPrice')) : 10,
+            isDefault: formData.get('isDefault') === 'on'
+        };
+
+        if (updatedModel.isDefault) {
+            currentModels = currentModels.map(m => ({ ...m, isDefault: false }));
+        }
+        currentModels[modelIndex] = updatedModel;
+    } else {
+        // Adding new model
+        if (apiKey) {
+            finalEncryptedKey = await localCryptoUtils.encryptApiKey(apiKey);
+        } else if (isLocal) {
+            finalEncryptedKey = await localCryptoUtils.encryptApiKey('not-needed');
+        } else {
+            showFormAlert('API Key is required for cloud models.', 'error');
+            return;
+        }
 
         const newModel = {
             id: generateId(),
@@ -412,12 +596,13 @@ async function handleModelFormSubmission(event) {
             modelRequestName: modelRequestName,
             serverEndpoint: serverEndpoint,
             contextSize: contextSize,
+            maxCompletionTokens: maxCompletionTokens,
             promptTokenCost: promptTokenCost,
             completionTokenCost: completionTokenCost,
             temperature: temperature,
             topP: topP,
             topK: topK,
-            apiKey: encryptedApiKey,
+            apiKey: finalEncryptedKey,
             systemPrompt: systemPrompt,
             visionSupport: formData.get('visionSupport') === 'on',
             thinkSupport: formData.get('thinkSupport') === 'on',
@@ -462,9 +647,354 @@ async function handleModelFormSubmission(event) {
 
 // Auto-resize textarea function
 function autoResizeTextarea(textarea) {
+    if (!textarea) return;
     textarea.style.height = 'auto';
     textarea.style.height = textarea.scrollHeight + 'px';
 }
 
+// Initialize modern interactions for the model form
+function setupModelFormInteractions() {
+    const modelForm = document.getElementById('model-form');
+    if (!modelForm) return;
+
+    // 1. Provider Presets Click Handlers
+    const presetChips = document.querySelectorAll('.preset-chip');
+    presetChips.forEach(chip => {
+        chip.addEventListener('click', () => {
+            presetChips.forEach(c => c.classList.remove('active'));
+            chip.classList.add('active');
+
+            const providerKey = chip.dataset.provider;
+            const preset = PROVIDER_PRESETS[providerKey];
+            if (!preset) return;
+
+            if (preset.endpoint) modelForm.elements['serverEndpoint'].value = preset.endpoint;
+            if (preset.label && (!modelForm.elements['label'].value || presetChips.length > 0)) {
+                modelForm.elements['label'].value = preset.label;
+            }
+            if (preset.contextSize !== undefined) modelForm.elements['contextSize'].value = preset.contextSize;
+            if (preset.maxCompletionTokens !== undefined) modelForm.elements['maxCompletionTokens'].value = preset.maxCompletionTokens;
+            if (preset.promptTokenCost !== undefined) modelForm.elements['promptTokenCost'].value = preset.promptTokenCost;
+            if (preset.completionTokenCost !== undefined) modelForm.elements['completionTokenCost'].value = preset.completionTokenCost;
+            if (preset.thinkSupport !== undefined) modelForm.elements['thinkSupport'].checked = preset.thinkSupport;
+            if (preset.visionSupport !== undefined) modelForm.elements['visionSupport'].checked = preset.visionSupport;
+            if (preset.webSearchSupport !== undefined) {
+                modelForm.elements['webSearchSupport'].checked = preset.webSearchSupport;
+            } else if (isLocalEndpoint(preset.endpoint || '')) {
+                modelForm.elements['webSearchSupport'].checked = false;
+            }
+            if (preset.webScrapingSupport !== undefined) {
+                modelForm.elements['webScrapingSupport'].checked = preset.webScrapingSupport;
+            } else if (isLocalEndpoint(preset.endpoint || '')) {
+                modelForm.elements['webScrapingSupport'].checked = false;
+            }
+
+            updateApiKeyRequirements(modelForm.elements['serverEndpoint'].value);
+            clearFormAlert();
+        });
+    });
+
+    // 2. Server Endpoint live change listener
+    const endpointInput = document.getElementById('server-endpoint');
+    if (endpointInput) {
+        endpointInput.addEventListener('input', () => {
+            updateApiKeyRequirements(endpointInput.value);
+        });
+    }
+
+    // 3. API Key Show/Hide Toggle
+    const toggleKeyBtn = document.getElementById('toggle-api-key-btn');
+    const apiKeyInput = document.getElementById('api-key');
+    const showIcon = document.getElementById('eye-icon-show');
+    const hideIcon = document.getElementById('eye-icon-hide');
+
+    if (toggleKeyBtn && apiKeyInput) {
+        toggleKeyBtn.addEventListener('click', () => {
+            const isPassword = apiKeyInput.type === 'password';
+            apiKeyInput.type = isPassword ? 'text' : 'password';
+            if (showIcon && hideIcon) {
+                showIcon.style.display = isPassword ? 'none' : 'block';
+                hideIcon.style.display = isPassword ? 'block' : 'none';
+            }
+        });
+    }
+
+    // 4. Quick chips for Context Size and Max Tokens
+    document.querySelectorAll('.chip-mini[data-context]').forEach(chip => {
+        chip.addEventListener('click', () => {
+            const input = document.getElementById('context-size');
+            if (input) input.value = chip.dataset.context;
+        });
+    });
+
+    document.querySelectorAll('.chip-mini[data-max-tokens]').forEach(chip => {
+        chip.addEventListener('click', () => {
+            const input = document.getElementById('max-completion-tokens');
+            if (input) input.value = chip.dataset.maxTokens;
+        });
+    });
+
+    // 5. Fetch Models from Server (/v1/models)
+    const fetchBtn = document.getElementById('fetch-models-btn');
+    const datalist = document.getElementById('models-datalist');
+
+    if (fetchBtn) {
+        fetchBtn.addEventListener('click', async () => {
+            const endpoint = endpointInput ? endpointInput.value.trim() : '';
+            if (!endpoint) {
+                showFormAlert('Please enter a Server Endpoint first before fetching models.', 'error');
+                return;
+            }
+
+            const apiKey = apiKeyInput ? apiKeyInput.value.trim() : '';
+            const isLocal = isLocalEndpoint(endpoint);
+            const modelsUrl = normalizeModelsEndpoint(endpoint);
+
+            const originalBtnText = fetchBtn.innerHTML;
+            fetchBtn.disabled = true;
+            fetchBtn.innerHTML = 'Fetching...';
+            clearFormAlert();
+
+            try {
+                let modelIds = [];
+                let fetchError = null;
+
+                // 1. Try background worker first (privileged, bypasses web-page CORS)
+                try {
+                    const bgResponse = await chrome.runtime.sendMessage({
+                        type: 'FETCH_MODELS_FROM_ENDPOINT',
+                        payload: { endpoint: modelsUrl, apiKey }
+                    });
+                    if (bgResponse && bgResponse.success && Array.isArray(bgResponse.models)) {
+                        modelIds = bgResponse.models;
+                    } else if (bgResponse && bgResponse.error) {
+                        fetchError = bgResponse.error;
+                    }
+                } catch (bgErr) {
+                    console.warn('Background worker fetch unavailable, attempting direct fetch:', bgErr);
+                }
+
+                // 2. Fallback to direct fetch if background worker didn't provide models and didn't fail with server error
+                if (modelIds.length === 0 && !fetchError) {
+                    const headers = { 'Accept': 'application/json' };
+                    if (apiKey && apiKey !== 'not-needed') {
+                        headers['Authorization'] = `Bearer ${apiKey}`;
+                    }
+
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 8000);
+
+                    const response = await fetch(modelsUrl, {
+                        method: 'GET',
+                        headers: headers,
+                        signal: controller.signal
+                    });
+                    clearTimeout(timeoutId);
+
+                    if (!response.ok) {
+                        throw new Error(`Server returned HTTP ${response.status}: ${response.statusText}`);
+                    }
+
+                    const data = await response.json();
+                    if (Array.isArray(data.data)) {
+                        modelIds = data.data.map(m => m.id || m.name).filter(Boolean);
+                    } else if (Array.isArray(data.models)) {
+                        modelIds = data.models.map(m => m.name || m.id || m.model).filter(Boolean);
+                    } else if (Array.isArray(data)) {
+                        modelIds = data.map(m => typeof m === 'string' ? m : (m.id || m.name)).filter(Boolean);
+                    }
+                } else if (modelIds.length === 0 && fetchError) {
+                    throw new Error(fetchError);
+                }
+
+                if (modelIds.length === 0) {
+                    showFormAlert('Connected to server, but no models were found in the response.', 'error');
+                    return;
+                }
+
+                // Populate datalist
+                if (datalist) {
+                    datalist.innerHTML = '';
+                    modelIds.forEach(id => {
+                        const opt = document.createElement('option');
+                        opt.value = id;
+                        datalist.appendChild(opt);
+                    });
+                }
+
+                // Auto-fill Model Request Name if empty or currently placeholder
+                const modelReqInput = document.getElementById('model-request-name');
+                if (modelReqInput && (!modelReqInput.value || modelReqInput.value.includes('qwen2.5-7b') || modelReqInput.value.trim() === '')) {
+                    modelReqInput.value = modelIds[0];
+                }
+
+                showFormAlert(`Successfully loaded <strong>${modelIds.length}</strong> models from server! You can now choose from the dropdown list.`, 'success');
+
+            } catch (err) {
+                console.error('Error fetching models:', err);
+                let friendlyMsg = err.message;
+                if (err.name === 'AbortError') {
+                    friendlyMsg = 'Request timed out. Please check if the server is running.';
+                } else if (friendlyMsg.includes('Failed to fetch') && isLocal) {
+                    friendlyMsg = `Could not connect to local server (${modelsUrl}). In LM Studio, go to <strong>Local Model API</strong> settings and make sure the <strong>CORS</strong> toggle is turned <strong>ON</strong>.`;
+                }
+                showFormAlert(`Failed to fetch models: ${friendlyMsg}`, 'error');
+            } finally {
+                fetchBtn.disabled = false;
+                fetchBtn.innerHTML = originalBtnText;
+            }
+        });
+    }
+
+    // 6. Test Connection Button
+    const testBtn = document.getElementById('test-connection-btn');
+    const testBadge = document.getElementById('test-status-badge');
+
+    if (testBtn) {
+        testBtn.addEventListener('click', async () => {
+            const endpoint = endpointInput ? endpointInput.value.trim() : '';
+            const modelReqInput = document.getElementById('model-request-name');
+            const modelName = modelReqInput ? modelReqInput.value.trim() : '';
+            let apiKey = apiKeyInput ? apiKeyInput.value.trim() : '';
+            const isLocal = isLocalEndpoint(endpoint);
+            const chatUrl = normalizeChatEndpoint(endpoint);
+
+            if (!endpoint) {
+                showFormAlert('Please enter a Server Endpoint to test.', 'error');
+                return;
+            }
+            if (!modelName) {
+                showFormAlert('Please enter a Model Request Name to test.', 'error');
+                return;
+            }
+
+            // If editing and apiKey input is empty, try to decrypt current key
+            if (!apiKey && editingModelId) {
+                try {
+                    const { getCryptoUtils } = await import('./crypto-manager-options.js');
+                    const localCryptoUtils = await getCryptoUtils();
+                    const currentModel = models.find(m => m.id === editingModelId);
+                    if (localCryptoUtils && currentModel && currentModel.apiKey) {
+                        apiKey = await localCryptoUtils.decryptApiKey(currentModel.apiKey);
+                    }
+                } catch (e) {
+                    console.warn('Could not decrypt current key for test:', e);
+                }
+            }
+
+            if (!isLocal && !apiKey) {
+                showFormAlert('API Key is required to test cloud connection.', 'error');
+                return;
+            }
+
+            if (testBadge) {
+                testBadge.style.display = 'inline-flex';
+                testBadge.className = 'test-status-badge loading';
+                testBadge.textContent = 'Testing connection...';
+            }
+            testBtn.disabled = true;
+
+            const startTime = Date.now();
+            try {
+                let testSuccess = false;
+                let testLatency = 0;
+                let testError = null;
+
+                // 1. Try background worker first (privileged, bypasses web-page CORS)
+                try {
+                    const bgResponse = await chrome.runtime.sendMessage({
+                        type: 'TEST_MODEL_ENDPOINT',
+                        payload: { endpoint: chatUrl, modelName, apiKey }
+                    });
+                    if (bgResponse && bgResponse.success) {
+                        testSuccess = true;
+                        testLatency = bgResponse.latency || (Date.now() - startTime);
+                    } else if (bgResponse && bgResponse.error) {
+                        testError = bgResponse.error;
+                    }
+                } catch (bgErr) {
+                    console.warn('Background worker test unavailable, attempting direct fetch:', bgErr);
+                }
+
+                // 2. Fallback to direct fetch
+                if (!testSuccess && !testError) {
+                    const headers = { 'Content-Type': 'application/json' };
+                    if (apiKey && apiKey !== 'not-needed') {
+                        headers['Authorization'] = `Bearer ${apiKey}`;
+                    }
+
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 12000);
+
+                    const response = await fetch(chatUrl, {
+                        method: 'POST',
+                        headers: headers,
+                        body: JSON.stringify({
+                            model: modelName,
+                            messages: [{ role: 'user', content: 'Respond with the word OK' }],
+                            max_tokens: 5,
+                            stream: false
+                        }),
+                        signal: controller.signal
+                    });
+                    clearTimeout(timeoutId);
+
+                    testLatency = Date.now() - startTime;
+                    if (response.ok) {
+                        testSuccess = true;
+                    } else {
+                        let errDetail = `HTTP ${response.status}`;
+                        try {
+                            const errJson = await response.json();
+                            if (errJson?.error?.message) errDetail += `: ${errJson.error.message}`;
+                        } catch (_) {}
+                        testError = errDetail;
+                    }
+                }
+
+                if (testSuccess) {
+                    if (testBadge) {
+                        testBadge.className = 'test-status-badge success';
+                        testBadge.textContent = `Connected successfully! (${testLatency}ms)`;
+                    }
+                } else {
+                    if (testBadge) {
+                        testBadge.className = 'test-status-badge error';
+                        testBadge.textContent = `Connection failed (${testError || 'Unknown error'})`;
+                    }
+                }
+            } catch (err) {
+                console.error('Test connection error:', err);
+                let friendlyMsg = err.message;
+                if (err.name === 'AbortError') friendlyMsg = 'Timeout (12s)';
+                else if (friendlyMsg.includes('Failed to fetch') && isLocal) {
+                    friendlyMsg = 'Cannot reach local server. In LM Studio, make sure the CORS toggle is ON in Local Model API settings.';
+                }
+
+                if (testBadge) {
+                    testBadge.className = 'test-status-badge error';
+                    testBadge.textContent = `Connection error: ${friendlyMsg}`;
+                }
+            } finally {
+                testBtn.disabled = false;
+            }
+        });
+    }
+}
+
 // Export functions
-export { loadModels, handleEditModel, handleDuplicateModel, handleDeleteModel, handleModelFormSubmission, autoResizeTextarea, models, editingModelId, generateId };
+export { 
+    loadModels, 
+    handleEditModel, 
+    handleDuplicateModel, 
+    handleDeleteModel, 
+    handleModelFormSubmission, 
+    autoResizeTextarea, 
+    setupModelFormInteractions, 
+    updateApiKeyRequirements,
+    models, 
+    editingModelId, 
+    generateId,
+    PROVIDER_PRESETS,
+    isLocalEndpoint
+};
