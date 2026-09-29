@@ -14,7 +14,6 @@ body {
   display: flex !important;
   flex-direction: column !important;
   overflow: hidden;
-  --message-font-size: 13px !important;
 }
 
 /* Eliminate excessive gap from kc-stack in sidepanel */
@@ -343,15 +342,14 @@ body {
 
 .side-panel-container:not(.full-page-container) #input-area-main {
   display: flex !important;
-  align-items: center !important;
+  align-items: flex-end !important;
   gap: 5px !important;
   width: 100% !important;
 }
 
 .side-panel-container:not(.full-page-container) #user-input {
-  min-height: 32px !important;
-  height: 32px !important;
-  max-height: 120px !important;
+  min-height: 34px !important;
+  max-height: 150px !important;
   padding: 6px 10px !important;
   font-size: 12.5px !important;
   line-height: 1.4 !important;
@@ -360,6 +358,9 @@ body {
   background-color: var(--color-bg, #ffffff) !important;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.03) !important;
   margin: 0 !important;
+  box-sizing: border-box !important;
+  resize: none !important;
+  overflow-y: auto !important;
 }
 
 .side-panel-container:not(.full-page-container) #user-input:focus {
@@ -375,7 +376,7 @@ body {
   min-width: 30px !important;
   min-height: 30px !important;
   padding: 0 !important;
-  margin: 0 !important;
+  margin: 0 0 2px 0 !important;
   border-radius: 50% !important;
   display: inline-flex !important;
   align-items: center !important;
@@ -418,7 +419,7 @@ body {
   min-width: 30px !important;
   min-height: 30px !important;
   padding: 0 !important;
-  margin: 0 !important;
+  margin: 0 0 2px 0 !important;
   border-radius: 50% !important;
   display: inline-flex;
   align-items: center !important;
@@ -480,7 +481,7 @@ body {
 .side-panel-container:not(.full-page-container) .chat-message {
   max-width: 92% !important;
   padding: 8px 11px !important;
-  font-size: 13px !important;
+  font-size: var(--message-font-size, 14px) !important;
   line-height: 1.45 !important;
   border-radius: 12px !important;
   margin-bottom: 4px !important;
@@ -494,7 +495,7 @@ body {
 /* User Message: Clean, compact, no heavy divider line for copy button */
 .side-panel-container:not(.full-page-container) .user-message {
   padding: 7px 11px !important;
-  font-size: 13px !important;
+  font-size: var(--message-font-size, 14px) !important;
   line-height: 1.42 !important;
 }
 

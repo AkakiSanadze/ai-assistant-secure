@@ -242,6 +242,9 @@ class ChatController {
 
         this.bindElements();
         this.addEventListeners();
+        if (this.elements.userInput) {
+            this.autoResizeTextarea(this.elements.userInput);
+        }
         this.loadModels();
         this.loadPrompts(); // Load prompts on initialization
         this.loadAndApplyTheme();
@@ -1398,8 +1401,11 @@ class ChatController {
     }
 
     autoResizeTextarea(textarea) {
+        if (!textarea) return;
+        const prevScrollTop = textarea.scrollTop;
         textarea.style.height = 'auto';
-        textarea.style.height = textarea.scrollHeight + 'px';
+        textarea.style.height = `${textarea.scrollHeight}px`;
+        textarea.scrollTop = prevScrollTop;
     }
 
     async handleStreamingResponse(assistantMessageDiv, initialContent = '') {
@@ -3061,6 +3067,7 @@ class ChatController {
         const result = await chrome.storage.local.get('contextMenuSelection');
         if (result.contextMenuSelection) {
             this.elements.userInput.value = result.contextMenuSelection;
+            this.autoResizeTextarea(this.elements.userInput);
             chrome.storage.local.remove('contextMenuSelection');
             this.elements.userInput.focus();
         }
