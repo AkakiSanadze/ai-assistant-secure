@@ -1811,6 +1811,10 @@ class ChatController {
 
         this.elements.chatArea.appendChild(messageDiv);
 
+        if (sender === 'user') {
+            this.setupCollapsiblePrompt(messageDiv);
+        }
+
         const thinkingContainer = messageDiv.querySelector('.thinking-container');
         if (thinkingContainer) {
             thinkingContainer.classList.add('thinking-active');
@@ -1986,6 +1990,115 @@ class ChatController {
             costPill.title = `Cost: $${costVal.toFixed(6)} (Prompt: ${promptTokensVal} tok | Completion: ${tokensVal} tok)`;
             costPill.innerHTML = `${getCostIconSvg()}<span>${formatCost(costVal)}</span>`;
             metricsContainer.appendChild(costPill);
+        }
+    }
+
+    setupCollapsiblePrompt(messageDiv) {
+        if (!messageDiv || !messageDiv.classList.contains('user-message')) return;
+        if (messageDiv.dataset.collapsibleInit === 'true') return;
+
+        const COLLAPSED_HEIGHT = 115;
+        const THRESHOLD = 145;
+
+        const checkCollapse = () => {
+            if (messageDiv.dataset.collapsibleInit === 'true') return;
+            const mainContent = messageDiv.querySelector('.main-content-wrapper') || messageDiv.querySelector('.message-content');
+            if (!mainContent) return;
+
+            if (mainContent.scrollHeight > THRESHOLD) {
+                messageDiv.dataset.collapsibleInit = 'true';
+                messageDiv.classList.add('collapsible-prompt', 'is-collapsed');
+                mainContent.style.maxHeight = `${COLLAPSED_HEIGHT}px`;
+
+                let toggleBar = messageDiv.querySelector('.prompt-toggle-bar');
+                if (!toggleBar) {
+                    toggleBar = document.createElement('div');
+                    toggleBar.className = 'prompt-toggle-bar';
+
+                    const toggleBtn = document.createElement('button');
+                    toggleBtn.type = 'button';
+                    toggleBtn.className = 'prompt-toggle-btn';
+                    toggleBtn.setAttribute('aria-expanded', 'false');
+                    toggleBtn.setAttribute('title', 'Expand prompt');
+                    toggleBtn.innerHTML = `
+                        <span class="prompt-toggle-text">Show more</span>
+                        <svg class="prompt-toggle-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="6 9 12 15 18 9"></polyline>
+                        </svg>
+                    `;
+
+                    toggleBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        this.togglePromptCollapse(messageDiv, mainContent, toggleBtn, COLLAPSED_HEIGHT);
+                    });
+
+                    toggleBar.appendChild(toggleBtn);
+
+                    const actionsDiv = messageDiv.querySelector('.message-actions');
+                    if (actionsDiv) {
+                        messageDiv.insertBefore(toggleBar, actionsDiv);
+                    } else {
+                        messageDiv.appendChild(toggleBar);
+                    }
+                }
+            }
+        };
+
+        checkCollapse();
+        requestAnimationFrame(checkCollapse);
+        setTimeout(checkCollapse, 150);
+    }
+
+    togglePromptCollapse(messageDiv, mainContent, toggleBtn, collapsedHeight = 115) {
+        if (!messageDiv || !mainContent) return;
+        const isCollapsed = messageDiv.classList.contains('is-collapsed');
+        const textSpan = toggleBtn.querySelector('.prompt-toggle-text');
+
+        if (mainContent._collapseCleanup) {
+            mainContent._collapseCleanup();
+            mainContent._collapseCleanup = null;
+        }
+
+        if (isCollapsed) {
+            // Expand to full height
+            const targetHeight = mainContent.scrollHeight;
+            mainContent.style.maxHeight = `${targetHeight}px`;
+
+            messageDiv.classList.remove('is-collapsed');
+            messageDiv.classList.add('is-expanded');
+            toggleBtn.setAttribute('aria-expanded', 'true');
+            toggleBtn.setAttribute('title', 'Collapse prompt');
+            if (textSpan) textSpan.textContent = 'Show less';
+
+            const onTransitionEnd = (e) => {
+                if (e.target === mainContent && e.propertyName === 'max-height') {
+                    mainContent.removeEventListener('transitionend', onTransitionEnd);
+                    mainContent._collapseCleanup = null;
+                    if (messageDiv.classList.contains('is-expanded')) {
+                        mainContent.style.maxHeight = 'none';
+                    }
+                }
+            };
+            mainContent.addEventListener('transitionend', onTransitionEnd);
+            mainContent._collapseCleanup = () => {
+                mainContent.removeEventListener('transitionend', onTransitionEnd);
+            };
+        } else {
+            // Collapse to compact height
+            const currentHeight = mainContent.scrollHeight;
+            mainContent.style.maxHeight = `${currentHeight}px`;
+            void mainContent.offsetHeight; // Force reflow
+
+            mainContent.style.maxHeight = `${collapsedHeight}px`;
+            messageDiv.classList.remove('is-expanded');
+            messageDiv.classList.add('is-collapsed');
+            toggleBtn.setAttribute('aria-expanded', 'false');
+            toggleBtn.setAttribute('title', 'Expand prompt');
+            if (textSpan) textSpan.textContent = 'Show more';
+
+            setTimeout(() => {
+                messageDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }, 100);
         }
     }
 

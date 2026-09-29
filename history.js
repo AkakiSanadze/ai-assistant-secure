@@ -140,7 +140,14 @@ document.addEventListener('DOMContentLoaded', () => {
         chat.messages.forEach(message => {
             const messageDiv = document.createElement('div');
             messageDiv.classList.add('message', `${message.role}-message`);
-            messageDiv.innerHTML = markdownToHtml(message.content); // Use markdownToHtml
+
+            const contentWrapper = document.createElement('div');
+            contentWrapper.className = 'message-content';
+            const mainContentWrapper = document.createElement('div');
+            mainContentWrapper.className = 'main-content-wrapper';
+            mainContentWrapper.innerHTML = markdownToHtml(message.content);
+            contentWrapper.appendChild(mainContentWrapper);
+            messageDiv.appendChild(contentWrapper);
 
             const footerDiv = document.createElement('div');
             footerDiv.className = 'message-actions history-message-actions';
@@ -185,9 +192,89 @@ document.addEventListener('DOMContentLoaded', () => {
 
             messageDiv.appendChild(footerDiv);
             messagesContainer.appendChild(messageDiv);
+
+            if (message.role === 'user') {
+                setupHistoryCollapsiblePrompt(messageDiv, mainContentWrapper, footerDiv);
+            }
         });
 
         chatDisplayDiv.appendChild(messagesContainer);
+    }
+
+    function setupHistoryCollapsiblePrompt(messageDiv, mainContent, footerDiv) {
+        const COLLAPSED_HEIGHT = 115;
+        const THRESHOLD = 145;
+
+        const checkCollapse = () => {
+            if (messageDiv.dataset.collapsibleInit === 'true') return;
+            if (mainContent.scrollHeight > THRESHOLD) {
+                messageDiv.dataset.collapsibleInit = 'true';
+                messageDiv.classList.add('collapsible-prompt', 'is-collapsed');
+                mainContent.style.maxHeight = `${COLLAPSED_HEIGHT}px`;
+
+                const toggleBar = document.createElement('div');
+                toggleBar.className = 'prompt-toggle-bar';
+
+                const toggleBtn = document.createElement('button');
+                toggleBtn.type = 'button';
+                toggleBtn.className = 'prompt-toggle-btn';
+                toggleBtn.setAttribute('aria-expanded', 'false');
+                toggleBtn.setAttribute('title', 'Expand prompt');
+                toggleBtn.innerHTML = `
+                    <span class="prompt-toggle-text">Show more</span>
+                    <svg class="prompt-toggle-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                `;
+
+                toggleBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const isCollapsed = messageDiv.classList.contains('is-collapsed');
+                    const textSpan = toggleBtn.querySelector('.prompt-toggle-text');
+
+                    if (isCollapsed) {
+                        const targetHeight = mainContent.scrollHeight;
+                        mainContent.style.maxHeight = `${targetHeight}px`;
+                        messageDiv.classList.remove('is-collapsed');
+                        messageDiv.classList.add('is-expanded');
+                        toggleBtn.setAttribute('aria-expanded', 'true');
+                        toggleBtn.setAttribute('title', 'Collapse prompt');
+                        if (textSpan) textSpan.textContent = 'Show less';
+
+                        const onEnd = (ev) => {
+                            if (ev.target === mainContent && ev.propertyName === 'max-height') {
+                                mainContent.removeEventListener('transitionend', onEnd);
+                                if (messageDiv.classList.contains('is-expanded')) {
+                                    mainContent.style.maxHeight = 'none';
+                                }
+                            }
+                        };
+                        mainContent.addEventListener('transitionend', onEnd);
+                    } else {
+                        const cur = mainContent.scrollHeight;
+                        mainContent.style.maxHeight = `${cur}px`;
+                        void mainContent.offsetHeight;
+                        mainContent.style.maxHeight = `${COLLAPSED_HEIGHT}px`;
+                        messageDiv.classList.remove('is-expanded');
+                        messageDiv.classList.add('is-collapsed');
+                        toggleBtn.setAttribute('aria-expanded', 'false');
+                        toggleBtn.setAttribute('title', 'Expand prompt');
+                        if (textSpan) textSpan.textContent = 'Show more';
+                    }
+                });
+
+                toggleBar.appendChild(toggleBtn);
+                if (footerDiv) {
+                    messageDiv.insertBefore(toggleBar, footerDiv);
+                } else {
+                    messageDiv.appendChild(toggleBar);
+                }
+            }
+        };
+
+        checkCollapse();
+        requestAnimationFrame(checkCollapse);
+        setTimeout(checkCollapse, 150);
     }
 
     async function handleDeleteChat(chatId) {
