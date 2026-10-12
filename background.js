@@ -401,6 +401,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                     });
                 return true;
 
+            case 'DETECT_ACTIVE_LMSTUDIO_PORT':
+                handleDetectActiveLMStudioPort()
+                    .then(sendResponse)
+                    .catch(error => {
+                        console.error('[BACKGROUND_SCRIPT] Error in DETECT_ACTIVE_LMSTUDIO_PORT:', error);
+                        sendResponse({ success: false, port: 1234 });
+                    });
+                return true;
+
             case MessageType.OPEN_SIDE_PANEL:
                 chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
                     try {
@@ -651,9 +660,28 @@ async function handleStopStreaming(payload) {
         }
         return { success: true, metrics };
     } else {
-        console.warn(`[BACKGROUND_SCRIPT] No active stream found to stop for streamId: ${streamId}`);
-        return { success: false, error: 'No active stream found to stop.' };
+        // Stream has already completed and finalized normally
+        return { success: true, alreadyFinalized: true };
     }
+}
+
+async function healModelEndpoint(modelId, newEndpoint) {
+    try {
+        const { models } = await chrome.storage.local.get('models');
+        if (Array.isArray(models)) {
+            let changed = false;
+            for (const m of models) {
+                if (m.id === modelId && m.serverEndpoint !== newEndpoint) {
+                    m.serverEndpoint = newEndpoint;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                await chrome.storage.local.set({ models });
+                console.log(`[BACKGROUND_SCRIPT] Healed model ${modelId} endpoint to ${newEndpoint}`);
+            }
+        }
+    } catch (_) {}
 }
 
 async function saveChatHistory(chatData) {
@@ -722,16 +750,24 @@ async function handleSendChatMessage(payload) {
     console.log('[BACKGROUND_SCRIPT] All models from local storage:', allModels);
     console.log(`[BACKGROUND_SCRIPT] Searching for modelId: ${modelId}`);
 
-    const selectedModel = allModels.find(m => m.id === modelId);
+    let selectedModel = allModels.find(m => m.id === modelId);
+
+    if (!selectedModel && allModels.length > 0) {
+        console.warn(`[BACKGROUND_SCRIPT] Model with ID ${modelId} not found. Falling back to default or first available model.`);
+        selectedModel = allModels.find(m => m.isDefault) || allModels[0];
+        // Heal stored selectedModelId so UI and storage are in sync
+        chrome.storage.local.set({ selectedModelId: selectedModel.id }).catch(() => {});
+    }
 
     if (!selectedModel) {
-        console.error(`[BACKGROUND_SCRIPT] Model with ID ${modelId} not found.`);
-        return { success: false, error: `Model with ID ${modelId} not found.` };
+        console.error(`[BACKGROUND_SCRIPT] Model with ID ${modelId} not found, and no other models available.`);
+        return { success: false, error: 'No AI models found. Please configure a model in Settings.' };
     }
 
     console.log(`[BACKGROUND_SCRIPT] Selected model: ${selectedModel.label}, thinkSupport: ${selectedModel.thinkSupport}, modelRequestName: ${selectedModel.modelRequestName}`);
 
-    if (!selectedModel.serverEndpoint || !selectedModel.apiKey) {
+    const isLocal = isLocalEndpoint(selectedModel.serverEndpoint);
+    if (!selectedModel.serverEndpoint || (!isLocal && !selectedModel.apiKey)) {
         return { success: false, error: `Model configuration incomplete for ${selectedModel.label}. Missing endpoint or API key.` };
     }
 
@@ -893,7 +929,10 @@ function normalizeChatEndpoint(urlStr) {
     if (url.endsWith('/v1') || url.endsWith('/v1/')) {
         return url.replace(/\/+$/, '') + '/chat/completions';
     }
-    if (url.endsWith(':1234') || url.endsWith(':1234/') || url.endsWith(':11434') || url.endsWith(':11434/')) {
+    if (/:(1234|1235|11434)\/?$/.test(url)) {
+        return url.replace(/\/+$/, '') + '/v1/chat/completions';
+    }
+    if (/^https?:\/\/[^/]+:\d+\/?$/.test(url)) {
         return url.replace(/\/+$/, '') + '/v1/chat/completions';
     }
     return url;
@@ -909,10 +948,56 @@ function normalizeModelsEndpoint(urlStr) {
     if (url.endsWith('/v1') || url.endsWith('/v1/')) {
         return url.replace(/\/+$/, '') + '/models';
     }
-    if (url.endsWith(':1234') || url.endsWith(':1234/') || url.endsWith(':11434') || url.endsWith(':11434/')) {
+    if (/:(1234|1235|11434)\/?$/.test(url)) {
+        return url.replace(/\/+$/, '') + '/v1/models';
+    }
+    if (/^https?:\/\/[^/]+:\d+\/?$/.test(url)) {
         return url.replace(/\/+$/, '') + '/v1/models';
     }
     return url.replace(/\/+$/, '') + '/models';
+}
+
+function getCounterpartLocalPortUrl(urlStr) {
+    try {
+        const url = new URL(urlStr);
+        if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') {
+            if (url.port === '1234') {
+                url.port = '1235';
+                return { altUrl: url.toString(), altPort: 1235, origPort: 1234 };
+            }
+            if (url.port === '1235') {
+                url.port = '1234';
+                return { altUrl: url.toString(), altPort: 1234, origPort: 1235 };
+            }
+        }
+    } catch (_) {}
+    return null;
+}
+
+async function checkLocalPortAlive(port) {
+    try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 800);
+        const res = await fetch(`http://localhost:${port}/v1/models`, {
+            method: 'GET',
+            headers: { 'Accept': 'application/json' },
+            signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+        return res.ok;
+    } catch (_) {
+        return false;
+    }
+}
+
+async function handleDetectActiveLMStudioPort() {
+    const [alive1235, alive1234] = await Promise.all([
+        checkLocalPortAlive(1235),
+        checkLocalPortAlive(1234)
+    ]);
+    if (alive1235) return { success: true, port: 1235 };
+    if (alive1234) return { success: true, port: 1234 };
+    return { success: false, port: 1235 };
 }
 
 async function handleFetchModelsFromEndpoint({ endpoint, apiKey }) {
@@ -924,36 +1009,66 @@ async function handleFetchModelsFromEndpoint({ endpoint, apiKey }) {
         headers['Authorization'] = `Bearer ${apiKey}`;
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    async function executeFetch(targetUrl) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
+        try {
+            const response = await fetch(targetUrl, {
+                method: 'GET',
+                headers: headers,
+                signal: controller.signal
+            });
+            clearTimeout(timeoutId);
+
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+
+            const data = await response.json();
+            let modelIds = [];
+            if (Array.isArray(data.data)) {
+                modelIds = data.data.map(m => m.id || m.name).filter(Boolean);
+            } else if (Array.isArray(data.models)) {
+                modelIds = data.models.map(m => m.name || m.id || m.model).filter(Boolean);
+            } else if (Array.isArray(data)) {
+                modelIds = data.map(m => typeof m === 'string' ? m : (m.id || m.name)).filter(Boolean);
+            }
+            return modelIds;
+        } catch (err) {
+            clearTimeout(timeoutId);
+            throw err;
+        }
+    }
+
+    let modelIds = [];
+    let switchedPort = null;
+    let newChatEndpoint = null;
 
     try {
-        const response = await fetch(modelsUrl, {
-            method: 'GET',
-            headers: headers,
-            signal: controller.signal
-        });
-        clearTimeout(timeoutId);
-
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        modelIds = await executeFetch(modelsUrl);
+    } catch (primaryErr) {
+        // Fallback between LM Studio ports 1234 and 1235 if network connection failed
+        const counterpart = getCounterpartLocalPortUrl(modelsUrl);
+        if (counterpart) {
+            try {
+                modelIds = await executeFetch(counterpart.altUrl);
+                switchedPort = counterpart.altPort;
+                newChatEndpoint = endpoint.replace(`:${counterpart.origPort}`, `:${counterpart.altPort}`);
+            } catch (_) {
+                throw primaryErr;
+            }
+        } else {
+            throw primaryErr;
         }
-
-        const data = await response.json();
-        let modelIds = [];
-        if (Array.isArray(data.data)) {
-            modelIds = data.data.map(m => m.id || m.name).filter(Boolean);
-        } else if (Array.isArray(data.models)) {
-            modelIds = data.models.map(m => m.name || m.id || m.model).filter(Boolean);
-        } else if (Array.isArray(data)) {
-            modelIds = data.map(m => typeof m === 'string' ? m : (m.id || m.name)).filter(Boolean);
-        }
-
-        return { success: true, models: modelIds, count: modelIds.length };
-    } catch (err) {
-        clearTimeout(timeoutId);
-        throw err;
     }
+
+    return { 
+        success: true, 
+        models: modelIds, 
+        count: modelIds.length,
+        switchedPort: switchedPort,
+        newEndpoint: newChatEndpoint
+    };
 }
 
 async function handleTestModelEndpoint({ endpoint, modelName, apiKey }) {
@@ -966,38 +1081,60 @@ async function handleTestModelEndpoint({ endpoint, modelName, apiKey }) {
         headers['Authorization'] = `Bearer ${apiKey}`;
     }
 
-    const startTime = Date.now();
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    async function executeTest(targetUrl) {
+        const startTime = Date.now();
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+        try {
+            const response = await fetch(targetUrl, {
+                method: 'POST',
+                headers: headers,
+                body: JSON.stringify({
+                    model: modelName,
+                    messages: [{ role: 'user', content: 'Say OK' }],
+                    max_tokens: 5,
+                    stream: false
+                }),
+                signal: controller.signal
+            });
+            clearTimeout(timeoutId);
+
+            const latency = Date.now() - startTime;
+            if (!response.ok) {
+                let errDetail = `HTTP ${response.status}`;
+                try {
+                    const errJson = await response.json();
+                    if (errJson?.error?.message) errDetail += `: ${errJson.error.message}`;
+                } catch (_) {}
+                return { success: false, error: errDetail, latency };
+            }
+
+            return { success: true, latency };
+        } catch (err) {
+            clearTimeout(timeoutId);
+            throw err;
+        }
+    }
 
     try {
-        const response = await fetch(chatUrl, {
-            method: 'POST',
-            headers: headers,
-            body: JSON.stringify({
-                model: modelName,
-                messages: [{ role: 'user', content: 'Say OK' }],
-                max_tokens: 5,
-                stream: false
-            }),
-            signal: controller.signal
-        });
-        clearTimeout(timeoutId);
-
-        const latency = Date.now() - startTime;
-        if (!response.ok) {
-            let errDetail = `HTTP ${response.status}`;
+        const result = await executeTest(chatUrl);
+        return result;
+    } catch (primaryErr) {
+        const counterpart = getCounterpartLocalPortUrl(chatUrl);
+        if (counterpart) {
             try {
-                const errJson = await response.json();
-                if (errJson?.error?.message) errDetail += `: ${errJson.error.message}`;
-            } catch (_) {}
-            return { success: false, error: errDetail, latency };
+                const altResult = await executeTest(counterpart.altUrl);
+                if (altResult.success) {
+                    altResult.switchedPort = counterpart.altPort;
+                    altResult.newEndpoint = endpoint.replace(`:${counterpart.origPort}`, `:${counterpart.altPort}`);
+                }
+                return altResult;
+            } catch (_) {
+                throw primaryErr;
+            }
         }
-
-        return { success: true, latency };
-    } catch (err) {
-        clearTimeout(timeoutId);
-        throw err;
+        throw primaryErr;
     }
 }
 
@@ -1025,22 +1162,31 @@ async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScra
         }
     }
 
-    const cryptoUtils = await getCryptoUtils();
-    if (!cryptoUtils) {
-        return { success: false, error: 'Master password not set for this session. Please set it in the chat window.' };
-    }
+    const isLocal = isLocalEndpoint(modelConfig.serverEndpoint);
+    let decryptedApiKey = null;
 
-    let decryptedApiKey;
-    try {
-        decryptedApiKey = await cryptoUtils.decryptApiKey(modelConfig.apiKey);
-    } catch (error) {
-        console.error('Failed to decrypt API key before making API call:', error);
-        await lockCryptoSession();
-        return {
-            success: false,
-            error: 'API key decryption failed. The master password may be incorrect. Please try again.',
-            authError: true
-        };
+    if (modelConfig.apiKey && typeof modelConfig.apiKey === 'string' && modelConfig.apiKey.startsWith('enc::')) {
+        const cryptoUtils = await getCryptoUtils();
+        if (!cryptoUtils) {
+            return { success: false, error: 'Master password not set for this session. Please set it in the chat window.' };
+        }
+        try {
+            decryptedApiKey = await cryptoUtils.decryptApiKey(modelConfig.apiKey);
+        } catch (error) {
+            console.error('Failed to decrypt API key before making API call:', error);
+            await lockCryptoSession();
+            return {
+                success: false,
+                error: 'API key decryption failed. The master password may be incorrect. Please try again.',
+                authError: true
+            };
+        }
+    } else if (modelConfig.apiKey && modelConfig.apiKey !== 'not-needed') {
+        decryptedApiKey = modelConfig.apiKey;
+    } else if (isLocal) {
+        decryptedApiKey = 'not-needed';
+    } else {
+        return { success: false, error: 'API key is required for cloud models.' };
     }
 
     const apiRequestBody = {
@@ -1088,7 +1234,7 @@ async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScra
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
         try {
             const startTime = Date.now();
-            const targetEndpoint = normalizeChatEndpoint(modelConfig.serverEndpoint);
+            let targetEndpoint = normalizeChatEndpoint(modelConfig.serverEndpoint);
             const headers = {
                 'Content-Type': 'application/json'
             };
@@ -1096,11 +1242,33 @@ async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScra
                 headers['Authorization'] = `Bearer ${decryptedApiKey}`;
             }
 
-            const response = await fetch(targetEndpoint, {
-                method: 'POST',
-                headers: headers,
-                body: JSON.stringify(apiRequestBody)
-            });
+            let response;
+            try {
+                response = await fetch(targetEndpoint, {
+                    method: 'POST',
+                    headers: headers,
+                    body: JSON.stringify(apiRequestBody)
+                });
+            } catch (netErr) {
+                const counterpart = getCounterpartLocalPortUrl(targetEndpoint);
+                if (counterpart) {
+                    try {
+                        console.log(`[BACKGROUND_SCRIPT] Connecting to ${targetEndpoint} failed, attempting counterpart ${counterpart.altUrl}...`);
+                        response = await fetch(counterpart.altUrl, {
+                            method: 'POST',
+                            headers: headers,
+                            body: JSON.stringify(apiRequestBody)
+                        });
+                        if (response) {
+                            healModelEndpoint(modelConfig.id, counterpart.altUrl).catch(() => {});
+                        }
+                    } catch (_) {
+                        throw netErr;
+                    }
+                } else {
+                    throw netErr;
+                }
+            }
 
             if (response.ok) {
                 if (apiRequestBody.stream) {
@@ -1250,14 +1418,21 @@ async function handleRegenerateAssistantResponse(payload) {
     console.log('[BACKGROUND_SCRIPT] All models from local storage (for regen):', allModels);
     console.log(`[BACKGROUND_SCRIPT] Searching for modelId (for regen): ${modelId}`);
 
-    const selectedModel = allModels.find(m => m.id === modelId);
+    let selectedModel = allModels.find(m => m.id === modelId);
+
+    if (!selectedModel && allModels.length > 0) {
+        console.warn(`[BACKGROUND_SCRIPT] Model with ID ${modelId} not found for regeneration. Falling back to default or first available model.`);
+        selectedModel = allModels.find(m => m.isDefault) || allModels[0];
+        chrome.storage.local.set({ selectedModelId: selectedModel.id }).catch(() => {});
+    }
 
     if (!selectedModel) {
         console.error(`[BACKGROUND_SCRIPT] Model with ID ${modelId} not found for regeneration.`);
-        return { success: false, error: `Model with ID ${modelId} not found for regeneration.` };
+        return { success: false, error: 'No AI models are configured for regeneration.' };
     }
 
-    if (!selectedModel.serverEndpoint || !selectedModel.apiKey) {
+    const isLocal = isLocalEndpoint(selectedModel.serverEndpoint);
+    if (!selectedModel.serverEndpoint || (!isLocal && !selectedModel.apiKey)) {
         return { success: false, error: `Model configuration incomplete for ${selectedModel.label} during regeneration. Missing endpoint or API key.` };
     }
 
@@ -2124,7 +2299,11 @@ async function handleDebateMessage(payload) {
     // Get model config
     const storageResult = await chrome.storage.local.get('models');
     const allModels = storageResult.models || [];
-    const selectedModel = allModels.find(m => m.id === modelId);
+    let selectedModel = allModels.find(m => m.id === modelId);
+
+    if (!selectedModel && allModels.length > 0) {
+        selectedModel = allModels.find(m => m.isDefault) || allModels[0];
+    }
 
     if (!selectedModel) {
         return { success: false, error: `Model with ID ${modelId} not found` };

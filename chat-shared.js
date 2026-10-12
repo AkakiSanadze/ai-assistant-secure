@@ -723,7 +723,15 @@ class ChatController {
     async loadModels() {
         const data = await chrome.storage.local.get(['models', 'selectedModelId']);
         this.models = data.models || [];
-        this.selectedModelId = data.selectedModelId || (this.models.length > 0 ? this.models.find(m => m.isDefault)?.id || this.models[0].id : null);
+        
+        // Validate that selectedModelId actually exists in loaded models
+        const storedModelExists = this.models.some(m => m.id === data.selectedModelId);
+        const defaultModel = this.models.find(m => m.isDefault) || this.models[0];
+        this.selectedModelId = storedModelExists ? data.selectedModelId : (defaultModel ? defaultModel.id : null);
+
+        if (!storedModelExists && this.selectedModelId) {
+            chrome.storage.local.set({ selectedModelId: this.selectedModelId }).catch(() => {});
+        }
 
         // Populate the hidden select element (needed for state sync)
         this.elements.modelSelector.innerHTML = '';
@@ -745,14 +753,18 @@ class ChatController {
             this.elements.modelSelector.appendChild(option);
         });
 
-        // Initialize custom ModelSelector (will hide the select but use its value)
+        // Initialize or update custom ModelSelector (will hide the select but use its value)
         if (typeof ModelSelector !== 'undefined') {
-            this.modelSelectorInstance = new ModelSelector(
-                this.elements.modelSelector,
-                this.models,
-                (modelId) => this.handleModelChange(modelId),
-                (modelId) => this.handleToggleFavorite(modelId)
-            );
+            if (this.modelSelectorInstance) {
+                this.modelSelectorInstance.updateModels(this.models);
+            } else {
+                this.modelSelectorInstance = new ModelSelector(
+                    this.elements.modelSelector,
+                    this.models,
+                    (modelId) => this.handleModelChange(modelId),
+                    (modelId) => this.handleToggleFavorite(modelId)
+                );
+            }
         }
 
         if (this.selectedModelId) {
@@ -1289,6 +1301,19 @@ class ChatController {
             this.isGenerating = false;
             this.toggleStopButton(false);
             return;
+        }
+
+        // Ensure this.selectedModelId is valid and exists in this.models
+        if (!this.selectedModelId || !this.models || !this.models.some(m => m.id === this.selectedModelId)) {
+            const validModel = (this.models && this.models.length > 0)
+                ? (this.models.find(m => m.isDefault) || this.models[0])
+                : null;
+            if (validModel) {
+                this.selectedModelId = validModel.id;
+                if (this.elements.modelSelector) this.elements.modelSelector.value = validModel.id;
+                if (this.modelSelectorInstance) this.modelSelectorInstance.renderTrigger();
+                chrome.storage.local.set({ selectedModelId: validModel.id }).catch(() => {});
+            }
         }
 
         const payload = {
@@ -3331,6 +3356,9 @@ class ChatController {
     // Add storage listener for pending chat
     setupStorageListener() {
         chrome.storage.onChanged.addListener((changes, namespace) => {
+            if (namespace === 'local' && (changes.models || changes.selectedModelId)) {
+                this.loadModels();
+            }
             if (namespace === 'local' && changes.pendingContinueChat) {
                 this.checkPendingChat();
             }

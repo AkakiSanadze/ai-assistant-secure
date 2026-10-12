@@ -7,7 +7,7 @@ let editingModelId = null;
 const PROVIDER_PRESETS = {
     'lm-studio': {
         label: 'LM Studio - Local',
-        endpoint: 'http://localhost:1234/v1/chat/completions',
+        endpoint: 'http://localhost:1235/v1/chat/completions',
         apiKeyRequired: false,
         contextSize: 131072,
         maxCompletionTokens: 4096,
@@ -94,7 +94,7 @@ function isLocalEndpoint(urlStr) {
     try {
         const parsed = new URL(urlStr);
         const host = parsed.hostname.toLowerCase();
-        return host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host.startsWith('192.168.') || host.startsWith('10.');
+        return host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host.startsWith('192.168.') || host.startsWith('10.') || host === '[::1]' || host.endsWith('.local');
     } catch {
         return false;
     }
@@ -108,7 +108,10 @@ function normalizeChatEndpoint(urlStr) {
     if (url.endsWith('/v1') || url.endsWith('/v1/')) {
         return url.replace(/\/+$/, '') + '/chat/completions';
     }
-    if (url.endsWith(':1234') || url.endsWith(':1234/') || url.endsWith(':11434') || url.endsWith(':11434/')) {
+    if (/:(1234|1235|11434)\/?$/.test(url)) {
+        return url.replace(/\/+$/, '') + '/v1/chat/completions';
+    }
+    if (/^https?:\/\/[^/]+:\d+\/?$/.test(url)) {
         return url.replace(/\/+$/, '') + '/v1/chat/completions';
     }
     return url;
@@ -125,10 +128,40 @@ function normalizeModelsEndpoint(urlStr) {
     if (url.endsWith('/v1') || url.endsWith('/v1/')) {
         return url.replace(/\/+$/, '') + '/models';
     }
-    if (url.endsWith(':1234') || url.endsWith(':1234/') || url.endsWith(':11434') || url.endsWith(':11434/')) {
+    if (/:(1234|1235|11434)\/?$/.test(url)) {
+        return url.replace(/\/+$/, '') + '/v1/models';
+    }
+    if (/^https?:\/\/[^/]+:\d+\/?$/.test(url)) {
         return url.replace(/\/+$/, '') + '/v1/models';
     }
     return url.replace(/\/+$/, '') + '/models';
+}
+
+function getCounterpartLocalPortUrl(urlStr) {
+    try {
+        const url = new URL(urlStr);
+        if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') {
+            if (url.port === '1234') {
+                url.port = '1235';
+                return { altUrl: url.toString(), altPort: 1235, origPort: 1234 };
+            }
+            if (url.port === '1235') {
+                url.port = '1234';
+                return { altUrl: url.toString(), altPort: 1234, origPort: 1235 };
+            }
+        }
+    } catch (_) {}
+    return null;
+}
+
+async function detectActiveLMStudioPort() {
+    try {
+        const response = await chrome.runtime.sendMessage({ type: 'DETECT_ACTIVE_LMSTUDIO_PORT' });
+        if (response && response.port) {
+            return response.port;
+        }
+    } catch (_) {}
+    return 1235;
 }
 
 // Function to generate a unique ID (cryptographically secure)
@@ -669,6 +702,14 @@ function setupModelFormInteractions() {
             if (!preset) return;
 
             if (preset.endpoint) modelForm.elements['serverEndpoint'].value = preset.endpoint;
+            if (providerKey === 'lm-studio') {
+                detectActiveLMStudioPort().then(detectedPort => {
+                    if (chip.classList.contains('active')) {
+                        modelForm.elements['serverEndpoint'].value = `http://localhost:${detectedPort}/v1/chat/completions`;
+                        updateApiKeyRequirements(modelForm.elements['serverEndpoint'].value);
+                    }
+                }).catch(() => {});
+            }
             if (preset.label && (!modelForm.elements['label'].value || presetChips.length > 0)) {
                 modelForm.elements['label'].value = preset.label;
             }
@@ -758,6 +799,7 @@ function setupModelFormInteractions() {
             try {
                 let modelIds = [];
                 let fetchError = null;
+                let switchedPortDetected = null;
 
                 // 1. Try background worker first (privileged, bypasses web-page CORS)
                 try {
@@ -767,6 +809,10 @@ function setupModelFormInteractions() {
                     });
                     if (bgResponse && bgResponse.success && Array.isArray(bgResponse.models)) {
                         modelIds = bgResponse.models;
+                        if (bgResponse.switchedPort && bgResponse.newEndpoint) {
+                            switchedPortDetected = bgResponse.switchedPort;
+                            if (endpointInput) endpointInput.value = bgResponse.newEndpoint;
+                        }
                     } else if (bgResponse && bgResponse.error) {
                         fetchError = bgResponse.error;
                     }
@@ -781,27 +827,54 @@ function setupModelFormInteractions() {
                         headers['Authorization'] = `Bearer ${apiKey}`;
                     }
 
-                    const controller = new AbortController();
-                    const timeoutId = setTimeout(() => controller.abort(), 8000);
+                    async function fetchUrlDirect(targetUrl) {
+                        const controller = new AbortController();
+                        const timeoutId = setTimeout(() => controller.abort(), 8000);
+                        try {
+                            const response = await fetch(targetUrl, {
+                                method: 'GET',
+                                headers: headers,
+                                signal: controller.signal
+                            });
+                            clearTimeout(timeoutId);
 
-                    const response = await fetch(modelsUrl, {
-                        method: 'GET',
-                        headers: headers,
-                        signal: controller.signal
-                    });
-                    clearTimeout(timeoutId);
+                            if (!response.ok) {
+                                throw new Error(`Server returned HTTP ${response.status}: ${response.statusText}`);
+                            }
 
-                    if (!response.ok) {
-                        throw new Error(`Server returned HTTP ${response.status}: ${response.statusText}`);
+                            const data = await response.json();
+                            let ids = [];
+                            if (Array.isArray(data.data)) {
+                                ids = data.data.map(m => m.id || m.name).filter(Boolean);
+                            } else if (Array.isArray(data.models)) {
+                                ids = data.models.map(m => m.name || m.id || m.model).filter(Boolean);
+                            } else if (Array.isArray(data)) {
+                                ids = data.map(m => typeof m === 'string' ? m : (m.id || m.name)).filter(Boolean);
+                            }
+                            return ids;
+                        } catch (err) {
+                            clearTimeout(timeoutId);
+                            throw err;
+                        }
                     }
 
-                    const data = await response.json();
-                    if (Array.isArray(data.data)) {
-                        modelIds = data.data.map(m => m.id || m.name).filter(Boolean);
-                    } else if (Array.isArray(data.models)) {
-                        modelIds = data.models.map(m => m.name || m.id || m.model).filter(Boolean);
-                    } else if (Array.isArray(data)) {
-                        modelIds = data.map(m => typeof m === 'string' ? m : (m.id || m.name)).filter(Boolean);
+                    try {
+                        modelIds = await fetchUrlDirect(modelsUrl);
+                    } catch (dirErr) {
+                        const counterpart = getCounterpartLocalPortUrl(modelsUrl);
+                        if (counterpart) {
+                            try {
+                                modelIds = await fetchUrlDirect(counterpart.altUrl);
+                                switchedPortDetected = counterpart.altPort;
+                                if (endpointInput) {
+                                    endpointInput.value = endpoint.replace(`:${counterpart.origPort}`, `:${counterpart.altPort}`);
+                                }
+                            } catch (_) {
+                                throw dirErr;
+                            }
+                        } else {
+                            throw dirErr;
+                        }
                     }
                 } else if (modelIds.length === 0 && fetchError) {
                     throw new Error(fetchError);
@@ -828,7 +901,11 @@ function setupModelFormInteractions() {
                     modelReqInput.value = modelIds[0];
                 }
 
-                showFormAlert(`Successfully loaded <strong>${modelIds.length}</strong> models from server! You can now choose from the dropdown list.`, 'success');
+                let successMsg = `Successfully loaded <strong>${modelIds.length}</strong> models from server! You can now choose from the dropdown list.`;
+                if (switchedPortDetected) {
+                    successMsg = `Detected active LM Studio / Bionic server on port <strong>${switchedPortDetected}</strong>! Automatically updated endpoint and loaded <strong>${modelIds.length}</strong> models.`;
+                }
+                showFormAlert(successMsg, 'success');
 
             } catch (err) {
                 console.error('Error fetching models:', err);
@@ -836,7 +913,7 @@ function setupModelFormInteractions() {
                 if (err.name === 'AbortError') {
                     friendlyMsg = 'Request timed out. Please check if the server is running.';
                 } else if (friendlyMsg.includes('Failed to fetch') && isLocal) {
-                    friendlyMsg = `Could not connect to local server (${modelsUrl}). In LM Studio, go to <strong>Local Model API</strong> settings and make sure the <strong>CORS</strong> toggle is turned <strong>ON</strong>.`;
+                    friendlyMsg = `Could not connect to local server (${modelsUrl}). In LM Studio / Bionic, check if your server port is 1234 or 1235 and make sure the <strong>CORS</strong> toggle is turned <strong>ON</strong>.`;
                 }
                 showFormAlert(`Failed to fetch models: ${friendlyMsg}`, 'error');
             } finally {
@@ -899,6 +976,7 @@ function setupModelFormInteractions() {
                 let testSuccess = false;
                 let testLatency = 0;
                 let testError = null;
+                let switchedPortDetected = null;
 
                 // 1. Try background worker first (privileged, bypasses web-page CORS)
                 try {
@@ -909,6 +987,10 @@ function setupModelFormInteractions() {
                     if (bgResponse && bgResponse.success) {
                         testSuccess = true;
                         testLatency = bgResponse.latency || (Date.now() - startTime);
+                        if (bgResponse.switchedPort && bgResponse.newEndpoint) {
+                            if (endpointInput) endpointInput.value = bgResponse.newEndpoint;
+                            switchedPortDetected = bgResponse.switchedPort;
+                        }
                     } else if (bgResponse && bgResponse.error) {
                         testError = bgResponse.error;
                     }
@@ -923,39 +1005,75 @@ function setupModelFormInteractions() {
                         headers['Authorization'] = `Bearer ${apiKey}`;
                     }
 
-                    const controller = new AbortController();
-                    const timeoutId = setTimeout(() => controller.abort(), 12000);
-
-                    const response = await fetch(chatUrl, {
-                        method: 'POST',
-                        headers: headers,
-                        body: JSON.stringify({
-                            model: modelName,
-                            messages: [{ role: 'user', content: 'Respond with the word OK' }],
-                            max_tokens: 5,
-                            stream: false
-                        }),
-                        signal: controller.signal
-                    });
-                    clearTimeout(timeoutId);
-
-                    testLatency = Date.now() - startTime;
-                    if (response.ok) {
-                        testSuccess = true;
-                    } else {
-                        let errDetail = `HTTP ${response.status}`;
+                    async function executeDirectTest(targetUrl) {
+                        const controller = new AbortController();
+                        const timeoutId = setTimeout(() => controller.abort(), 12000);
                         try {
-                            const errJson = await response.json();
-                            if (errJson?.error?.message) errDetail += `: ${errJson.error.message}`;
-                        } catch (_) {}
-                        testError = errDetail;
+                            const response = await fetch(targetUrl, {
+                                method: 'POST',
+                                headers: headers,
+                                body: JSON.stringify({
+                                    model: modelName,
+                                    messages: [{ role: 'user', content: 'Respond with the word OK' }],
+                                    max_tokens: 5,
+                                    stream: false
+                                }),
+                                signal: controller.signal
+                            });
+                            clearTimeout(timeoutId);
+
+                            if (!response.ok) {
+                                let errDetail = `HTTP ${response.status}`;
+                                try {
+                                    const errJson = await response.json();
+                                    if (errJson?.error?.message) errDetail += `: ${errJson.error.message}`;
+                                } catch (_) {}
+                                return { success: false, error: errDetail };
+                            }
+                            return { success: true };
+                        } catch (e) {
+                            clearTimeout(timeoutId);
+                            throw e;
+                        }
+                    }
+
+                    try {
+                        const directRes = await executeDirectTest(chatUrl);
+                        testLatency = Date.now() - startTime;
+                        if (directRes.success) {
+                            testSuccess = true;
+                        } else {
+                            testError = directRes.error;
+                        }
+                    } catch (dirErr) {
+                        const counterpart = getCounterpartLocalPortUrl(chatUrl);
+                        if (counterpart) {
+                            try {
+                                const altRes = await executeDirectTest(counterpart.altUrl);
+                                testLatency = Date.now() - startTime;
+                                if (altRes.success) {
+                                    testSuccess = true;
+                                    switchedPortDetected = counterpart.altPort;
+                                    if (endpointInput) {
+                                        endpointInput.value = endpoint.replace(`:${counterpart.origPort}`, `:${counterpart.altPort}`);
+                                    }
+                                } else {
+                                    testError = altRes.error;
+                                }
+                            } catch (_) {
+                                throw dirErr;
+                            }
+                        } else {
+                            throw dirErr;
+                        }
                     }
                 }
 
                 if (testSuccess) {
                     if (testBadge) {
                         testBadge.className = 'test-status-badge success';
-                        testBadge.textContent = `Connected successfully! (${testLatency}ms)`;
+                        const portNote = switchedPortDetected ? ` (auto-detected port ${switchedPortDetected})` : '';
+                        testBadge.textContent = `Connected successfully! (${testLatency}ms)${portNote}`;
                     }
                 } else {
                     if (testBadge) {
@@ -968,7 +1086,7 @@ function setupModelFormInteractions() {
                 let friendlyMsg = err.message;
                 if (err.name === 'AbortError') friendlyMsg = 'Timeout (12s)';
                 else if (friendlyMsg.includes('Failed to fetch') && isLocal) {
-                    friendlyMsg = 'Cannot reach local server. In LM Studio, make sure the CORS toggle is ON in Local Model API settings.';
+                    friendlyMsg = 'Cannot reach local server. In LM Studio / Bionic, check port (1234 or 1235) and make sure CORS toggle is ON in Local Model API settings.';
                 }
 
                 if (testBadge) {
