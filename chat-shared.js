@@ -285,12 +285,6 @@ class ChatController {
         this.activeAgentStepHandler = null; // Handler for live agent tool events
         this.autoReadTts = false; // Track Auto-read TTS state
 
-        // Gemini Nano On-Device Session Cache & Abort Controllers
-        this.nanoBaseSession = null;
-        this.nanoBasePromise = null;
-        this.currentNanoSession = null;
-        this.currentNanoAbort = null;
-
         // Throttled rendering for streaming messages
         this.pendingStreamText = null;
         this.pendingStreamDiv = null;
@@ -317,13 +311,10 @@ class ChatController {
         this.checkAuthStatus(); // Check if master password is set
         this.loadSettings(); // Load general settings
 
-        // Listen for live Agent Step updates and Gemini Nano progress
+        // Listen for live Agent Step updates
         chrome.runtime.onMessage.addListener((message) => {
             if (message.type === 'AGENT_STEP_EVENT' && this.activeAgentStepHandler) {
                 this.activeAgentStepHandler(message.payload);
-            }
-            if (message.type === 'GEMINI_NANO_DOWNLOAD_PROGRESS') {
-                this.handleGeminiNanoDownloadProgress(message.payload);
             }
         });
 
@@ -871,35 +862,18 @@ class ChatController {
         const data = await chrome.storage.local.get(['models', 'selectedModelId']);
         this.models = data.models || [];
 
-        // Ensure Gemini Nano built-in model is always present in list
-        const nanoIndex = this.models.findIndex(m => m.id === 'gemini-nano' || m.serverEndpoint === 'chrome://ai');
-        if (nanoIndex === -1) {
-            const nanoModel = {
-                id: 'gemini-nano',
-                label: 'Gemini Nano (Chrome Built-in)',
-                modelRequestName: 'gemini-nano',
-                serverEndpoint: 'chrome://ai',
-                apiKey: 'not-needed',
-                contextSize: 4096,
-                maxCompletionTokens: 2048,
-                promptTokenCost: 0,
-                completionTokenCost: 0,
-                thinkSupport: false,
-                visionSupport: false,
-                webSearchSupport: false,
-                webScrapingSupport: false,
-                systemPrompt: 'You are a helpful on-device assistant powered by Chrome Gemini Nano.',
-                isBuiltIn: true,
-                isDefault: false
-            };
-            this.models.push(nanoModel);
+        // Migration: Remove any stored Gemini Nano / Chrome AI models
+        const hadNano = this.models.some(m => m.id === 'gemini-nano' || m.serverEndpoint === 'chrome://ai');
+        if (hadNano) {
+            this.models = this.models.filter(m => m.id !== 'gemini-nano' && m.serverEndpoint !== 'chrome://ai');
+            if (this.models.length > 0 && !this.models.some(m => m.isDefault)) {
+                this.models[0].isDefault = true;
+            }
             chrome.storage.local.set({ models: this.models }).catch(() => {});
-        } else {
-            this.models[nanoIndex].isBuiltIn = true;
         }
         
         // Validate that selectedModelId actually exists in loaded models
-        const storedModelExists = this.models.some(m => m.id === data.selectedModelId);
+        const storedModelExists = this.models.some(m => m.id === data.selectedModelId && m.id !== 'gemini-nano');
         const defaultModel = this.models.find(m => m.isDefault) || this.models[0];
         this.selectedModelId = storedModelExists ? data.selectedModelId : (defaultModel ? defaultModel.id : null);
 
@@ -986,14 +960,6 @@ class ChatController {
         this.selectedModelId = modelId;
         chrome.storage.local.set({ selectedModelId: this.selectedModelId });
         this.displayMessage(`Switched to ${this.models.find(m => m.id === this.selectedModelId)?.label}`, 'system');
-
-        // Manage Gemini Nano On-Device Memory & Pre-warming
-        if (!this.isGeminiNanoModel(modelId)) {
-            this.destroyNanoSession();
-        } else {
-            // Pre-warm base session in background if supported
-            this.preWarmNanoSession();
-        }
     }
 
     // Council Mode Helper Methods
@@ -1604,7 +1570,7 @@ class ChatController {
         if (this.elements.shapeWithPageContentToggle?.checked) {
             estimatedPromptTokens += 6000;
         }
-        if (this.isLocalModel() && !this.isGeminiNanoModel()) {
+        if (this.isLocalModel()) {
             this.startPromptProcessingProgress(assistantMessageDiv, estimatedPromptTokens);
         }
 
@@ -1718,13 +1684,6 @@ class ChatController {
             // Save chat before getting response to get a stable ID
             await this.saveChat();
 
-            // Direct Window Execution for Chrome Gemini Nano (Prompt API)
-            const promptApi = window.LanguageModel || window.ai?.languageModel;
-            if (this.isGeminiNanoModel(payload.modelId) && promptApi) {
-                await this.handleGeminiNanoDirectStream(payload, assistantMessageDiv);
-                return;
-            }
-
             let streamResponse = await chrome.runtime.sendMessage({ type: 'START_STREAMING', payload });
 
             if (streamResponse.promptTokens && this.isPromptProcessing) {
@@ -1780,826 +1739,6 @@ class ChatController {
         }
     }
 
-    handleGeminiNanoDownloadProgress(payload) {
-        const percent = payload.percent || (payload.total ? Math.round((payload.loaded / payload.total) * 100) : 0);
-        const lastMsg = this.elements.chatArea.querySelector('.message.assistant-message:last-child, .message:last-child');
-        if (lastMsg) {
-            let progressIndicator = lastMsg.querySelector('.nano-download-indicator');
-            if (!progressIndicator) {
-                progressIndicator = document.createElement('div');
-                progressIndicator.className = 'nano-download-indicator';
-                progressIndicator.style.cssText = 'margin: 6px 0; padding: 8px 12px; border-radius: 8px; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3); font-size: 13px; color: var(--text-color, #1e293b); display: flex; align-items: center; gap: 8px;';
-                lastMsg.prepend(progressIndicator);
-            }
-            progressIndicator.innerHTML = `
-                <span class="spinner" style="width: 14px; height: 14px; border: 2px solid #3b82f6; border-top-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; display: inline-block;"></span>
-                <span>Gemini Nano მოდელის ჩამოტვირთვა: <strong>${percent}%</strong>...</span>
-            `;
-            if (this.autoScroll) {
-                this.elements.chatArea.scrollTop = this.elements.chatArea.scrollHeight;
-            }
-        }
-    }
-
-    renderNanoPhaseTracker(messageDiv) {
-        let tracker = messageDiv.querySelector('.nano-phase-tracker');
-        if (!tracker) {
-            tracker = document.createElement('div');
-            tracker.className = 'nano-phase-tracker';
-            tracker.style.cssText = 'padding: 10px 14px; margin: 8px 0; border-radius: 8px; background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.22); font-size: 12px; font-family: system-ui, -apple-system, sans-serif;';
-            tracker.innerHTML = `
-                <div class="nano-phase-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px dashed rgba(16, 185, 129, 0.25);">
-                    <div style="display: flex; align-items: center; gap: 6px; font-weight: 600; color: #10b981;">
-                        <span class="nano-pulse-dot" style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 6px rgba(16, 185, 129, 0.6);"></span>
-                        <span>⚡ On-Device • Gemini Nano</span>
-                    </div>
-                    <span class="nano-phase-timer" style="font-size: 11px; opacity: 0.75; font-family: monospace;">⏱️ 0.0s</span>
-                </div>
-                <div class="nano-phase-list" style="display: flex; flex-direction: column; gap: 4px;"></div>
-            `;
-            const loadingIndicator = messageDiv.querySelector('#loading-indicator, .local-prompt-progress');
-            if (loadingIndicator) {
-                loadingIndicator.replaceWith(tracker);
-            } else {
-                messageDiv.appendChild(tracker);
-            }
-
-            const startTime = Date.now();
-            tracker._timer = setInterval(() => {
-                const timerEl = tracker.querySelector('.nano-phase-timer');
-                if (timerEl) {
-                    const sec = (Date.now() - startTime) / 1000;
-                    timerEl.textContent = `⏱️ ${sec.toFixed(1)}s`;
-                }
-            }, 100);
-        }
-        return tracker;
-    }
-
-    setNanoPhase(messageDiv, phaseKey, text, status = 'active', elapsedSec = null) {
-        const tracker = this.renderNanoPhaseTracker(messageDiv);
-        const list = tracker.querySelector('.nano-phase-list');
-        if (!list) return;
-
-        let item = list.querySelector(`.nano-phase-item[data-phase="${phaseKey}"]`);
-        if (!item) {
-            item = document.createElement('div');
-            item.className = 'nano-phase-item';
-            item.dataset.phase = phaseKey;
-            item.style.cssText = 'display: flex; align-items: center; justify-content: space-between; padding: 2px 0; font-size: 12px;';
-            list.appendChild(item);
-        }
-
-        let iconHtml = '⏳';
-        let color = 'var(--text-color, #1e293b)';
-        if (status === 'done') {
-            iconHtml = '<span style="color:#10b981;font-weight:bold;">✓</span>';
-            color = 'var(--text-color, #1e293b)';
-        } else if (status === 'active') {
-            iconHtml = '<span class="nano-spinner" style="display:inline-block;width:10px;height:10px;border:2px solid #0284c7;border-top-color:transparent;border-radius:50%;animation:spin 0.8s linear infinite;"></span>';
-            color = '#0284c7';
-        } else if (status === 'error') {
-            iconHtml = '⚠️';
-            color = '#ef4444';
-        }
-
-        const timeStr = (elapsedSec !== null && elapsedSec !== undefined)
-            ? `<span style="font-size: 11px; opacity: 0.6; font-family: monospace;">${elapsedSec.toFixed(1)}s</span>`
-            : '';
-
-        item.innerHTML = `
-            <div style="display: flex; align-items: center; gap: 7px; color: ${color};">
-                <span style="font-size: 12px; display: flex; align-items: center;">${iconHtml}</span>
-                <span>${escapeHtml(text)}</span>
-            </div>
-            ${timeStr}
-        `;
-
-        if (this.autoScroll) {
-            this.elements.chatArea.scrollTop = this.elements.chatArea.scrollHeight;
-        }
-    }
-
-    destroyNanoPhaseTracker(messageDiv) {
-        if (!messageDiv) return;
-        const tracker = messageDiv.querySelector('.nano-phase-tracker');
-        if (tracker) {
-            if (tracker._timer) clearInterval(tracker._timer);
-            tracker.remove();
-        }
-    }
-
-    renderNanoDownloadCard(messageDiv, { altModel, onSwitchAlt, initialPercent = 0, initialStatusText = '' } = {}) {
-        const tracker = this.renderNanoPhaseTracker(messageDiv);
-        const list = tracker.querySelector('.nano-phase-list');
-        if (!list) return null;
-
-        let downloadCard = list.querySelector('.nano-download-card');
-        if (!downloadCard) {
-            downloadCard = document.createElement('div');
-            downloadCard.className = 'nano-download-card';
-            downloadCard.style.cssText = 'padding: 8px 4px; display: flex; flex-direction: column; gap: 8px;';
-            list.appendChild(downloadCard);
-        }
-
-        const altModelHtml = altModel ? `
-            <div style="margin-top: 6px; padding-top: 8px; border-top: 1px dashed rgba(16, 185, 129, 0.25); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-                <span style="font-size: 11.5px; color: var(--text-secondary, #64748b);">არ გსურთ ლოდინი?</span>
-                <button type="button" class="nano-switch-alt-btn kc-btn" style="background: #3b82f6; color: #fff; padding: 5px 12px; border-radius: 6px; font-weight: 600; font-size: 11.5px; cursor: pointer; border: none; display: inline-flex; align-items: center; gap: 5px;">
-                    <span>🔄 სანამ იწერება, გააგრძელე ${escapeHtml(altModel.label)}-ით</span>
-                </button>
-            </div>
-        ` : '';
-
-        downloadCard.innerHTML = `
-            <div style="font-weight: 600; font-size: 12.5px; color: var(--text-color, #1e293b); display: flex; align-items: center; gap: 6px;">
-                <span>📥 მიმდინარეობს Gemini Nano-ს ჩამოტვირთვა (~2–4 GB)</span>
-            </div>
-            <div style="font-size: 11.5px; color: var(--text-secondary, #64748b); line-height: 1.45;">
-                Chrome ფონურ რეჟიმში იწერს On-Device AI მოდელს Google-ის სერვერებიდან. გადმოწერის შემდეგ მოდელი იმუშავებს მყისიერად, ოფლაინში და სრულიად უფასოდ.
-            </div>
-            <div class="nano-download-progress-wrap" style="background: rgba(0,0,0,0.08); border-radius: 6px; height: 10px; overflow: hidden; position: relative;">
-                <div class="nano-download-progress-bar" style="width: ${initialPercent}%; height: 100%; background: linear-gradient(90deg, #10b981, #059669); transition: width 0.3s ease;"></div>
-            </div>
-            <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary, #64748b); font-family: monospace;">
-                <span class="nano-download-status-text">${escapeHtml(initialStatusText || 'Chrome-ის ფონური სერვისი იწერს მოდელს...')}</span>
-                <span class="nano-download-percent-text">${initialPercent}%</span>
-            </div>
-            <div style="font-size: 11px; color: var(--text-secondary, #64748b); background: rgba(59, 130, 246, 0.06); border: 1px solid rgba(59, 130, 246, 0.15); border-radius: 6px; padding: 6px 8px; line-height: 1.4;">
-                💡 <strong>რჩევა:</strong> ჩამოტვირთვის სტატუსის სანახავად გახსენით ბრაუზერში: <code style="font-family: monospace; font-size: 10.5px; background: rgba(0,0,0,0.05); padding: 1px 4px; border-radius: 3px;">chrome://components</code> და შეამოწმეთ <strong>Optimization Guide On Device Model</strong>.
-            </div>
-            ${altModelHtml}
-        `;
-
-        if (altModel && onSwitchAlt) {
-            const switchBtn = downloadCard.querySelector('.nano-switch-alt-btn');
-            if (switchBtn) {
-                switchBtn.addEventListener('click', onSwitchAlt, { once: true });
-            }
-        }
-
-        return downloadCard;
-    }
-
-    updateNanoDownloadProgress(messageDiv, loadedBytes, totalBytes) {
-        const card = messageDiv?.querySelector('.nano-download-card');
-        if (!card) return;
-
-        let percent = 0;
-        let statusText = '';
-        if ((!totalBytes || totalBytes === 1) && loadedBytes >= 0 && loadedBytes <= 1) {
-            // Modern Prompt API reports progress as a fraction (loaded 0..1, total 1)
-            percent = Math.min(100, Math.round(loadedBytes * 100));
-            statusText = `ჩამოტვირთვა მიმდინარეობს: ${percent}%`;
-        } else if (totalBytes && totalBytes > 0) {
-            percent = Math.min(100, Math.round((loadedBytes / totalBytes) * 100));
-            const loadedMb = (loadedBytes / (1024 * 1024)).toFixed(1);
-            const totalMb = (totalBytes / (1024 * 1024)).toFixed(1);
-            statusText = `ჩამოტვირთულია: ${loadedMb} MB / ${totalMb} MB`;
-        } else if (loadedBytes > 0) {
-            const loadedMb = (loadedBytes / (1024 * 1024)).toFixed(1);
-            statusText = `ჩამოტვირთულია: ${loadedMb} MB...`;
-        } else {
-            statusText = 'იტვირთება...';
-        }
-
-        const bar = card.querySelector('.nano-download-progress-bar');
-        if (bar) bar.style.width = `${percent}%`;
-
-        const statusEl = card.querySelector('.nano-download-status-text');
-        if (statusEl) statusEl.textContent = statusText;
-
-        const percentEl = card.querySelector('.nano-download-percent-text');
-        if (percentEl) percentEl.textContent = `${percent}%`;
-    }
-
-    async createNanoSession(promptApi, systemPrompt, { signal, monitor } = {}) {
-        const baseOptions = {
-            expectedInputs: [{ type: 'text', languages: ['en'] }],
-            expectedOutputs: [{ type: 'text', languages: ['en'] }]
-        };
-        if (signal) baseOptions.signal = signal;
-        if (monitor) baseOptions.monitor = monitor;
-
-        const isAborted = (err) => {
-            return signal?.aborted ||
-                   err?.name === 'AbortError' ||
-                   err?.name === 'TimeoutError' ||
-                   err?.message?.includes('aborted') ||
-                   err?.message?.includes('Timeout');
-        };
-
-        if (signal?.aborted) {
-            throw signal.reason || new DOMException('Operation was aborted', 'AbortError');
-        }
-
-        // Variant 1: Modern Prompt API with initialPrompts ONLY (Chrome 131+)
-        try {
-            console.log('[NANO] Attempting session create with initialPrompts (Modern API)...');
-            return await promptApi.create({
-                ...baseOptions,
-                initialPrompts: [{ role: 'system', content: systemPrompt }]
-            });
-        } catch (err1) {
-            if (isAborted(err1)) throw err1;
-            console.warn('[NANO] Modern initialPrompts creation failed, trying legacy systemPrompt:', err1);
-        }
-
-        if (signal?.aborted) {
-            throw signal.reason || new DOMException('Operation was aborted', 'AbortError');
-        }
-
-        // Variant 2: Legacy Prompt API with systemPrompt ONLY
-        try {
-            console.log('[NANO] Attempting session create with systemPrompt (Legacy API)...');
-            return await promptApi.create({
-                ...baseOptions,
-                systemPrompt: systemPrompt
-            });
-        } catch (err2) {
-            if (isAborted(err2)) throw err2;
-            console.warn('[NANO] Legacy systemPrompt creation failed, trying bare create:', err2);
-        }
-
-        if (signal?.aborted) {
-            throw signal.reason || new DOMException('Operation was aborted', 'AbortError');
-        }
-
-        // Variant 3: Bare session without system instructions
-        try {
-            console.log('[NANO] Attempting bare session create...');
-            return await promptApi.create({
-                ...baseOptions
-            });
-        } catch (err3) {
-            if (isAborted(err3)) throw err3;
-            console.error('[NANO] All session creation attempts failed:', err3);
-            throw err3;
-        }
-    }
-
-    async getNanoSession(promptApi, systemPrompt, { signal, monitor } = {}) {
-        // Fast-path: Clone cached base session if active
-        if (this.nanoBaseSession) {
-            try {
-                if (typeof this.nanoBaseSession.clone === 'function') {
-                    console.log('[NANO] Reusing active base session via clone()...');
-                    return await this.nanoBaseSession.clone({ signal });
-                }
-            } catch (cloneErr) {
-                console.warn('[NANO] Session clone failed, recreating base session:', cloneErr);
-                try { this.nanoBaseSession.destroy?.(); } catch (_) {}
-                this.nanoBaseSession = null;
-            }
-        }
-
-        // Deduplicate parallel base session creation
-        if (this.nanoBasePromise) {
-            try {
-                const base = await this.nanoBasePromise;
-                if (base && typeof base.clone === 'function') {
-                    return await base.clone({ signal });
-                }
-            } catch (_) {
-                this.nanoBasePromise = null;
-            }
-        }
-
-        try {
-            this.nanoBasePromise = this.createNanoSession(promptApi, systemPrompt, { signal, monitor });
-            const session = await this.nanoBasePromise;
-
-            if (session && typeof session.clone === 'function') {
-                try {
-                    this.nanoBaseSession = session;
-                    return await session.clone({ signal });
-                } catch (_) {
-                    return session;
-                }
-            }
-            return session;
-        } finally {
-            this.nanoBasePromise = null;
-        }
-    }
-
-    preWarmNanoSession() {
-        const promptApi = window.LanguageModel || window.ai?.languageModel;
-        if (!promptApi || this.nanoBaseSession || this.nanoBasePromise) return;
-
-        console.log('[NANO] Pre-warming base session in background...');
-        const warmAbort = new AbortController();
-        const timeout = setTimeout(() => warmAbort.abort(), 35000);
-
-        const defaultSys = 'You are a helpful, precise on-device assistant powered by Chrome Gemini Nano. Answer concisely and format your response in clean Markdown.';
-        this.createNanoSession(promptApi, defaultSys, { signal: warmAbort.signal })
-            .then(session => {
-                clearTimeout(timeout);
-                this.nanoBaseSession = session;
-                console.log('[NANO] Base session pre-warmed successfully and cached!');
-            })
-            .catch(err => {
-                clearTimeout(timeout);
-                console.log('[NANO] Pre-warm skipped or deferred:', err.message);
-            });
-    }
-
-    destroyNanoSession() {
-        console.log('[NANO] Destroying Nano sessions and freeing GPU/memory...');
-        if (this.nanoBaseSession) {
-            try { this.nanoBaseSession.destroy?.(); } catch (_) {}
-            this.nanoBaseSession = null;
-        }
-        this.nanoBasePromise = null;
-        if (this.currentNanoSession) {
-            try { this.currentNanoSession.destroy?.(); } catch (_) {}
-            this.currentNanoSession = null;
-        }
-        if (this.currentNanoAbort) {
-            try { this.currentNanoAbort.abort(); } catch (_) {}
-            this.currentNanoAbort = null;
-        }
-    }
-
-    async debugNano() {
-        console.log('=== [GEMINI NANO DIAGNOSTICS] ===');
-        const promptApi = window.LanguageModel || window.ai?.languageModel;
-        console.log('Prompt API present:', !!promptApi, promptApi);
-
-        if (!promptApi) {
-            console.error('Prompt API NOT found in window. Ensure chrome://flags/#prompt-api-for-gemini-nano is Enabled.');
-            return { error: 'Prompt API not found' };
-        }
-
-        let availability = 'unknown';
-        const langOptions = {
-            expectedInputs: [{ type: 'text', languages: ['en'] }],
-            expectedOutputs: [{ type: 'text', languages: ['en'] }]
-        };
-        if (typeof promptApi.availability === 'function') {
-            try {
-                availability = await promptApi.availability(langOptions);
-            } catch (_) {
-                try { availability = await promptApi.availability(); } catch (_) {}
-            }
-        } else if (typeof promptApi.capabilities === 'function') {
-            try {
-                const caps = await promptApi.capabilities(langOptions);
-                availability = caps.available;
-            } catch (_) {
-                try {
-                    const caps = await promptApi.capabilities();
-                    availability = caps.available;
-                } catch (_) {}
-            }
-            console.log('Capabilities:', caps);
-        }
-        console.log('Availability status:', availability);
-
-        const t0 = performance.now();
-        try {
-            console.log('Testing createNanoSession...');
-            const session = await this.createNanoSession(promptApi, 'You are a test assistant.');
-            const createTime = ((performance.now() - t0) / 1000).toFixed(2);
-            console.log(`Session created successfully in ${createTime}s! Session:`, session);
-
-            if (session.inputQuota !== undefined) {
-                console.log('Input Quota (tokens):', session.inputQuota);
-            }
-
-            console.log('Testing prompt("Hello")...');
-            const t1 = performance.now();
-            const res = await session.prompt('Hello');
-            const promptTime = ((performance.now() - t1) / 1000).toFixed(2);
-            console.log(`Prompt response (${promptTime}s):`, res);
-
-            session.destroy?.();
-            console.log('=== [DIAGNOSTICS COMPLETE: SUCCESS] ===');
-            return { success: true, availability, createTime, promptTime, response: res };
-        } catch (err) {
-            console.error('Diagnostic error:', err);
-            console.log('=== [DIAGNOSTICS COMPLETE: FAILED] ===');
-            return { success: false, availability, error: err.message };
-        }
-    }
-
-    async handleGeminiNanoDirectStream(payload, assistantMessageDiv) {
-        const model = this.models?.find(m => m.id === payload.modelId) || { label: 'Gemini Nano', id: 'gemini-nano' };
-        const promptApi = window.LanguageModel || window.ai?.languageModel;
-
-        if (!promptApi) {
-            throw new Error('Prompt API მიუწვდომელია window ობიექტში. დარწმუნდით, რომ ჩართულია chrome://flags/#prompt-api-for-gemini-nano.');
-        }
-
-        // 0. Clean any stale offscreen sessions from prior versions to free on-device model service
-        chrome.runtime.sendMessage({ type: 'STOP_ALL_OFFSCREEN_NANO' }).catch(() => {});
-
-        // Setup unified AbortController for cancelation & timeouts
-        const abortController = new AbortController();
-        this.currentNanoAbort = abortController;
-
-        const startTime = Date.now();
-        let createTimeoutId = null;
-        let downloadStallMode = false;
-        let availabilityPollId = null;
-        const NANO_STALL_MESSAGE =
-            'Gemini Nano-ს ჩამოტვირთვა Chrome-ში გაჭედილია (90 წამია პროგრესი 0%-ზეა).\n' +
-            'ეს Chrome-ის მხარის პრობლემაა და არა გაფართოების. შეამოწმეთ:\n' +
-            '1. გახსენით chrome://on-device-internals → Model Status (ჩანს ჩამოტვირთვის რეალური სტატუსი და შეცდომა).\n' +
-            '2. დისკზე საჭიროა მინიმუმ 22 GB თავისუფალი ადგილი (Chrome-ის მოთხოვნა).\n' +
-            '3. ინტერნეტი უნდა იყოს unmetered (არა მობილური hotspot / ლიმიტიანი Wi-Fi).\n' +
-            '4. chrome://components → Optimization Guide On Device Model → Check for update.\n' +
-            '5. ბოლო ვარიანტი: Chrome-ის სრული გადატვირთვა (Relaunch).';
-        const resetCreateTimeout = (timeoutMs = 60000) => {
-            if (createTimeoutId) clearTimeout(createTimeoutId);
-            createTimeoutId = setTimeout(() => {
-                const msg = downloadStallMode
-                    ? NANO_STALL_MESSAGE
-                    : `Gemini Nano-ს სესიის შექმნას ${(timeoutMs / 1000).toFixed(0)} წამზე მეტი დასჭირდა და შეწყდა (Create Timeout).`;
-                abortController.abort(new DOMException(msg, 'TimeoutError'));
-            }, timeoutMs);
-        };
-        resetCreateTimeout(60000);
-
-        // Find an alternate model to offer if downloading or error occurs
-        const altModel = this.models?.find(m => m.id !== 'gemini-nano' && !m.serverEndpoint?.includes('chrome://ai') && (m.id.includes('flash') || m.id.includes('gemini') || m.id.includes('gpt')))
-            || this.models?.find(m => m.id !== 'gemini-nano' && !m.serverEndpoint?.includes('chrome://ai'))
-            || null;
-
-        const onSwitchToAltModel = () => {
-            abortController.abort(new DOMException('User switched to alternate model', 'AbortError'));
-            this.destroyNanoPhaseTracker(assistantMessageDiv);
-            if (altModel) {
-                if (this.modelSelectorInstance) {
-                    this.modelSelectorInstance.selectModel(altModel.id);
-                } else if (this.elements.modelSelector) {
-                    this.elements.modelSelector.value = altModel.id;
-                    this.handleModelChange(altModel.id);
-                }
-            }
-            if (payload && payload.userPrompt) {
-                this.elements.userInput.value = payload.userPrompt;
-                this.handleSendMessage();
-            }
-        };
-
-        try {
-            // 1. Availability check with expected language to avoid Chrome warning
-            const langOptions = {
-                expectedInputs: [{ type: 'text', languages: ['en'] }],
-                expectedOutputs: [{ type: 'text', languages: ['en'] }]
-            };
-            let availability = 'readily';
-            if (typeof promptApi.availability === 'function') {
-                try {
-                    availability = await promptApi.availability(langOptions);
-                } catch (_) {
-                    try { availability = await promptApi.availability(); } catch (_) {}
-                }
-            } else if (typeof promptApi.capabilities === 'function') {
-                try {
-                    const caps = await promptApi.capabilities(langOptions);
-                    availability = caps.available;
-                } catch (_) {
-                    try {
-                        const caps = await promptApi.capabilities();
-                        availability = caps.available;
-                    } catch (_) {}
-                }
-            }
-            console.log('[NANO] Availability state:', availability);
-
-            if (availability === 'no' || availability === 'unavailable') {
-                throw new Error(
-                    'Gemini Nano (Prompt API) მიუწვდომელია თქვენს ბრაუზერში.\n\n' +
-                    'გასააქტიურებლად:\n' +
-                    '1. chrome://flags/#prompt-api-for-gemini-nano -> Enabled\n' +
-                    '2. chrome://flags/#optimization-guide-on-device-model -> Enabled BypassPerfRequirement\n' +
-                    '3. გადატვირთეთ Chrome (Relaunch) და chrome://components-ში შეამოწმეთ Optimization Guide On Device Model.'
-                );
-            }
-
-            const isDownloading = (availability === 'downloading');
-
-            // If model needs downloading, present honest download card with user activation button
-            if (availability === 'downloadable' || availability === 'after-download') {
-                clearTimeout(createTimeoutId);
-                const tracker = this.renderNanoPhaseTracker(assistantMessageDiv);
-                const phaseList = tracker.querySelector('.nano-phase-list');
-                if (phaseList) {
-                    const altHtml = altModel ? `
-                        <button type="button" class="nano-switch-alt-prompt-btn kc-btn" style="background: #3b82f6; color: #fff; padding: 6px 14px; border-radius: 6px; font-weight: 600; font-size: 12px; cursor: pointer; border: none; display: inline-flex; align-items: center; gap: 6px;">
-                            <span>🔄 სცადე ${escapeHtml(altModel.label)}-ით</span>
-                        </button>
-                    ` : '';
-
-                    phaseList.innerHTML = `
-                        <div style="padding: 10px 4px;">
-                            <div style="font-weight: 600; font-size: 13px; margin-bottom: 5px; color: var(--text-color, #1e293b);">📥 საჭიროა Gemini Nano-ს ერთჯერადი ჩამოტვირთვა</div>
-                            <div style="font-size: 12px; color: var(--text-secondary, #64748b); margin-bottom: 10px; line-height: 1.45;">
-                                Chrome-ის On-Device მოდელი ჯერ არ არის გადმოწერილი (~2–4 GB). ჩამოტვირთვის შემდეგ მოდელი იმუშავებს სრულიად უფასოდ, ოფლაინში და მაღალი სიჩქარით.
-                            </div>
-                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                                <button type="button" class="nano-start-download-btn kc-btn" style="background: #10b981; color: #fff; padding: 6px 14px; border-radius: 6px; font-weight: 600; font-size: 12px; cursor: pointer; border: none; display: inline-flex; align-items: center; gap: 6px;">
-                                    <span>📥 Gemini Nano-ს ჩამოტვირთვა</span>
-                                </button>
-                                ${altHtml}
-                            </div>
-                        </div>
-                    `;
-
-                    const downloadBtn = phaseList.querySelector('.nano-start-download-btn');
-                    if (downloadBtn) {
-                        downloadBtn.addEventListener('click', async () => {
-                            downloadBtn.disabled = true;
-                            downloadBtn.innerHTML = '<span class="nano-spinner" style="display:inline-block;width:10px;height:10px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:spin 0.8s linear infinite;"></span><span>იტვირთება...</span>';
-                            // Re-trigger execution now with fresh user activation!
-                            await this.handleGeminiNanoDirectStream(payload, assistantMessageDiv);
-                        }, { once: true });
-                    }
-
-                    const switchAltBtn = phaseList.querySelector('.nano-switch-alt-prompt-btn');
-                    if (switchAltBtn && altModel) {
-                        switchAltBtn.addEventListener('click', onSwitchToAltModel, { once: true });
-                    }
-                }
-                return;
-            }
-
-            // If actively downloading: stall watchdog (90s without any progress => abort with diagnosis)
-            if (isDownloading) {
-                downloadStallMode = true;
-                resetCreateTimeout(90000);
-                this.renderNanoDownloadCard(assistantMessageDiv, {
-                    altModel,
-                    onSwitchAlt: onSwitchToAltModel,
-                    initialPercent: 0,
-                    initialStatusText: 'Chrome-ის ფონური სერვისი იწერს მოდელს (~2–4 GB)...'
-                });
-
-                // Poll availability: if Chrome finishes downloading in the background, stop stall-watchdog
-                if (typeof promptApi.availability === 'function') {
-                    availabilityPollId = setInterval(async () => {
-                        try {
-                            const st = await promptApi.availability(langOptions);
-                            if (st === 'available' || st === 'readily') {
-                                clearInterval(availabilityPollId);
-                                availabilityPollId = null;
-                                downloadStallMode = false;
-                                resetCreateTimeout(60000); // model on disk now, allow normal load time
-                                this.updateNanoDownloadProgress(assistantMessageDiv, 1, 1);
-                            }
-                        } catch (_) {}
-                    }, 5000);
-                }
-            }
-
-            // 2. Fetch page context / YouTube transcript if needed (with 8s timeout safeguard)
-            let pageContextText = '';
-            const tContextStart = Date.now();
-            if (payload.shouldAnalyzePageContent && payload.tabId && payload.tabUrl) {
-                this.setNanoPhase(assistantMessageDiv, 'context', 'გვერდის კონტექსტის / YouTube ტრანსკრიპტის ამოღება...', 'active');
-                try {
-                    const analysisPromise = chrome.runtime.sendMessage({
-                        type: 'ANALYZE_PAGE_CONTENT',
-                        payload: { tabId: payload.tabId, tabUrl: payload.tabUrl }
-                    });
-                    const timeoutPromise = new Promise(resolve => setTimeout(() => resolve({ success: false, timeout: true }), 8000));
-                    const analysisResult = await Promise.race([analysisPromise, timeoutPromise]);
-
-                    const ctxElapsed = (Date.now() - tContextStart) / 1000;
-                    if (analysisResult && analysisResult.success && analysisResult.content) {
-                        pageContextText = analysisResult.content.substring(0, 5000);
-                        this.setNanoPhase(assistantMessageDiv, 'context', `ტრანსკრიპტი მიღებულია (${pageContextText.length} სიმბოლო)`, 'done', ctxElapsed);
-                    } else if (analysisResult && analysisResult.timeout) {
-                        console.warn('[GEMINI_NANO] Context extraction timed out, proceeding without page context.');
-                        this.setNanoPhase(assistantMessageDiv, 'context', 'ტრანსკრიპტის ამოღება დაყოვნდა, გრძელდება პირდაპირ', 'done', ctxElapsed);
-                    } else {
-                        this.setNanoPhase(assistantMessageDiv, 'context', 'კონტექსტის გარეშე', 'done', ctxElapsed);
-                    }
-                } catch (err) {
-                    console.warn('[GEMINI_NANO] Context extraction error:', err);
-                    this.setNanoPhase(assistantMessageDiv, 'context', 'კონტექსტის შეცდომა, გრძელდება პირდაპირ', 'done', (Date.now() - tContextStart) / 1000);
-                }
-            }
-
-            // 3. Sliding window prompt construction (Nano context budget: ~4,096 tokens)
-            const systemPrompt = model.systemPrompt || 'You are a helpful, precise on-device assistant powered by Chrome Gemini Nano. Answer concisely and format your response in clean Markdown.';
-
-            let historyText = '';
-            if (Array.isArray(payload.conversationHistory) && payload.conversationHistory.length > 0) {
-                const recent = payload.conversationHistory.slice(-6);
-                const historyParts = [];
-                let runningChars = 0;
-                for (let i = recent.length - 1; i >= 0; i--) {
-                    const msg = recent[i];
-                    if (!msg || !msg.content || msg.role === 'system') continue;
-                    const text = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
-                    if (runningChars + text.length > 3500) break;
-                    runningChars += text.length;
-                    historyParts.unshift(`${msg.role === 'user' ? 'User' : 'Assistant'}: ${text}`);
-                }
-                historyText = historyParts.join('\n\n');
-            }
-
-            let fullPrompt = '';
-            if (pageContextText) {
-                fullPrompt += `[Webpage Context from ${payload.tabUrl || 'page'}]\n${pageContextText}\n\n`;
-            }
-            if (historyText) {
-                fullPrompt += `[Conversation History]\n${historyText}\n\n`;
-            }
-            fullPrompt += `[User Request]\n${payload.userPrompt}`;
-
-            const estimatedPromptTokens = Math.max(10, Math.ceil(fullPrompt.length / 4));
-
-            // 4. Create or reuse on-device LanguageModel session (with download monitoring & timeout)
-            const tInitStart = Date.now();
-            this.setNanoPhase(assistantMessageDiv, 'init', isDownloading ? 'Gemini Nano-ს ჩამოტვირთვა და ინიციალიზება...' : 'Gemini Nano მოდელის ინიციალიზება...', 'active');
-
-            const monitorCallback = (m) => {
-                if (m && typeof m.addEventListener === 'function') {
-                    m.addEventListener('downloadprogress', (e) => {
-                        if (downloadStallMode) resetCreateTimeout(90000); // progress arrived -> reset stall watchdog
-                        this.updateNanoDownloadProgress(assistantMessageDiv, e.loaded, e.total);
-                        const percent = (e.total && e.total > 0) ? Math.round((e.loaded / e.total) * 100) : 0;
-                        this.setNanoPhase(assistantMessageDiv, 'init', `მოდელის ჩამოტვირთვა: ${percent}%...`, 'active');
-                    });
-                }
-            };
-
-            const session = await this.getNanoSession(promptApi, systemPrompt, {
-                signal: abortController.signal,
-                monitor: monitorCallback
-            });
-
-            clearTimeout(createTimeoutId);
-            createTimeoutId = null;
-            if (availabilityPollId) { clearInterval(availabilityPollId); availabilityPollId = null; }
-            downloadStallMode = false;
-            assistantMessageDiv?.querySelector('.nano-download-card')?.remove();
-
-            this.currentNanoSession = session;
-            const initElapsed = (Date.now() - tInitStart) / 1000;
-            this.setNanoPhase(assistantMessageDiv, 'init', isDownloading ? 'მოდელი წარმატებით ჩამოიტვირთა და მზადაა' : 'მოდელი ჩატვირთულია და მზადაა', 'done', initElapsed);
-
-            // Quota check: if session exposes measureInputUsage / inputQuota, ensure prompt fits
-            try {
-                if (typeof session.measureInputUsage === 'function' && session.inputQuota) {
-                    const usage = await session.measureInputUsage(fullPrompt);
-                    console.log(`[NANO] Measured input tokens: ${usage} / ${session.inputQuota}`);
-                    if (usage > session.inputQuota * 0.85 && pageContextText) {
-                        // Trim page context to fit comfortably within quota
-                        pageContextText = pageContextText.substring(0, Math.round(pageContextText.length * 0.5));
-                        fullPrompt = `[Webpage Context from ${payload.tabUrl || 'page'}]\n${pageContextText}\n\n[User Request]\n${payload.userPrompt}`;
-                        console.log('[NANO] Prompt trimmed to fit within model quota.');
-                    }
-                }
-            } catch (_) {}
-
-            // 5. Stream response with First-Token Watchdog
-            const tPrefillStart = Date.now();
-            this.setNanoPhase(assistantMessageDiv, 'prefill', `კონტექსტის ანალიზი (${estimatedPromptTokens.toLocaleString()} tokens)...`, 'active');
-
-            let stream = null;
-            try {
-                if (typeof session.promptStreaming === 'function') {
-                    stream = session.promptStreaming(fullPrompt, { signal: abortController.signal });
-                }
-            } catch (streamErr) {
-                if (streamErr.name === 'AbortError') throw streamErr;
-                console.warn('[NANO] promptStreaming failed, fallback to prompt():', streamErr);
-            }
-
-            let accumulatedText = '';
-            let firstTokenReceived = false;
-            const genStartTime = Date.now();
-
-            // 60-second First-Token Watchdog
-            const watchdogTimer = setTimeout(() => {
-                if (!firstTokenReceived) {
-                    abortController.abort(new DOMException('Gemini Nano-მ 60 წამის განმავლობაში პირველი ტოკენი ვერ დააბრუნა (On-device prefill timeout).', 'TimeoutError'));
-                }
-            }, 60000);
-
-            if (stream && typeof stream.getReader === 'function') {
-                const reader = stream.getReader();
-                let previousText = '';
-                while (!this.stopGeneration) {
-                    const { value, done } = await reader.read();
-                    if (done) break;
-                    const chunk = value || '';
-                    let delta = '';
-                    if (chunk.startsWith(previousText)) {
-                        delta = chunk.slice(previousText.length);
-                        previousText = chunk;
-                    } else {
-                        delta = chunk;
-                        previousText += chunk;
-                    }
-
-                    if (delta) {
-                        if (!firstTokenReceived) {
-                            firstTokenReceived = true;
-                            clearTimeout(watchdogTimer);
-                            const prefillElapsed = (Date.now() - tPrefillStart) / 1000;
-                            this.setNanoPhase(assistantMessageDiv, 'prefill', `კონტექსტი დამუშავებულია (${estimatedPromptTokens.toLocaleString()} tok)`, 'done', prefillElapsed);
-                            this.setNanoPhase(assistantMessageDiv, 'generate', 'პასუხის გენერაცია...', 'active');
-                            // Smoothly replace phase tracker with message content container
-                            this.destroyNanoPhaseTracker(assistantMessageDiv);
-                        }
-                        accumulatedText += delta;
-                        this.updateStreamingMessage(assistantMessageDiv, accumulatedText);
-                    }
-                }
-            } else if (stream && typeof stream[Symbol.asyncIterator] === 'function') {
-                let previousText = '';
-                for await (const chunk of stream) {
-                    if (this.stopGeneration) break;
-                    const textChunk = chunk || '';
-                    let delta = '';
-                    if (textChunk.startsWith(previousText)) {
-                        delta = textChunk.slice(previousText.length);
-                        previousText = textChunk;
-                    } else {
-                        delta = textChunk;
-                        previousText += textChunk;
-                    }
-
-                    if (delta) {
-                        if (!firstTokenReceived) {
-                            firstTokenReceived = true;
-                            clearTimeout(watchdogTimer);
-                            this.destroyNanoPhaseTracker(assistantMessageDiv);
-                        }
-                        accumulatedText += delta;
-                        this.updateStreamingMessage(assistantMessageDiv, accumulatedText);
-                    }
-                }
-            } else {
-                // Non-streaming fallback
-                this.setNanoPhase(assistantMessageDiv, 'generate', 'სინქრონული გენერაცია...', 'active');
-                const result = await session.prompt(fullPrompt, { signal: abortController.signal });
-                clearTimeout(watchdogTimer);
-                accumulatedText = result || '';
-                this.destroyNanoPhaseTracker(assistantMessageDiv);
-                this.updateStreamingMessage(assistantMessageDiv, accumulatedText);
-            }
-
-            clearTimeout(watchdogTimer);
-
-            const genDurationSec = Math.max(0.1, (Date.now() - genStartTime) / 1000);
-            const completionTokens = Math.max(1, Math.round(accumulatedText.length / 4));
-            const speed = completionTokens / genDurationSec;
-
-            const metrics = {
-                totalTokens: estimatedPromptTokens + completionTokens,
-                promptTokens: estimatedPromptTokens,
-                completionTokens: completionTokens,
-                cost: 0,
-                speed: speed,
-                durationInSeconds: genDurationSec,
-                finishReason: 'stop',
-                isLocal: true,
-                onDevice: true
-            };
-
-            const parsedResult = this.tryParseFollowUpQuestions(accumulatedText);
-            let mainContent = parsedResult.mainContent;
-            let followUpQuestions = parsedResult.questions;
-
-            this.finishStreamingMessage(assistantMessageDiv, mainContent, metrics);
-            if (followUpQuestions && followUpQuestions.length > 0 && this.enableSuggestedQuestions) {
-                this.displayFollowUpQuestions(followUpQuestions, assistantMessageDiv);
-            }
-
-            const assistantMessageEntry = { role: 'assistant', content: mainContent, metrics };
-            this.conversationHistory.push(assistantMessageEntry);
-            await this.saveChat();
-
-        } catch (err) {
-            if (createTimeoutId) clearTimeout(createTimeoutId);
-            this.destroyNanoPhaseTracker(assistantMessageDiv);
-
-            if (err.name === 'AbortError' && this.stopGeneration) {
-                console.log('[NANO] Generation cleanly stopped by user.');
-                if (accumulatedText) {
-                    this.finishStreamingMessage(assistantMessageDiv, accumulatedText);
-                }
-                return;
-            }
-
-            console.error('[GEMINI_NANO] Direct stream error:', err);
-            this.handleChatError(err, payload, assistantMessageDiv);
-        } finally {
-            if (createTimeoutId) clearTimeout(createTimeoutId);
-            if (availabilityPollId) clearInterval(availabilityPollId);
-            this.currentNanoAbort = null;
-            this.isGenerating = false;
-            this.toggleStopButton(false);
-        }
-    }
-
     handleChatError(error, payload, assistantMessageDiv) {
         const errorText = error.message || String(error);
         if (assistantMessageDiv) {
@@ -2617,7 +1756,7 @@ class ChatController {
         let html = `<div style="font-weight: 600; margin-bottom: 4px;">⚠️ შეცდომა</div>${formattedErr}`;
 
         // Find an alternate model to offer
-        const altModel = this.models.find(m => m.id !== payload?.modelId && m.id !== 'gemini-nano' && !m.serverEndpoint?.includes('chrome://ai'));
+        const altModel = this.models.find(m => m.id !== payload?.modelId);
         if (altModel) {
             html += `
                 <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed rgba(239, 68, 68, 0.2); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
@@ -3274,16 +2413,6 @@ class ChatController {
             const durationVal = metrics.durationInSeconds ? metrics.durationInSeconds.toFixed(1) : '0.0';
             const tokensVal = metrics.completionTokens || metrics.totalTokens || 0;
             const promptTokensVal = metrics.promptTokens || 0;
-
-            // On-Device Pill (Gemini Nano)
-            if (metrics.onDevice) {
-                const onDevicePill = document.createElement('span');
-                onDevicePill.className = 'metric-pill';
-                onDevicePill.style.cssText = 'background: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); font-weight: 600; padding: 2px 7px; border-radius: 6px; font-size: 11px;';
-                onDevicePill.title = 'Executed 100% on-device via Chrome Gemini Nano (Prompt API)';
-                onDevicePill.innerHTML = '⚡ On-Device';
-                metricsContainer.appendChild(onDevicePill);
-            }
 
             // Speed Pill
             const speedPill = document.createElement('span');
@@ -4175,26 +3304,13 @@ class ChatController {
         messageDiv.classList.add('loading');
         this.elements.chatArea.scrollTop = this.elements.chatArea.scrollHeight;
 
-        if (this.isLocalModel() && !this.isGeminiNanoModel()) {
+        if (this.isLocalModel()) {
             let regenEstTokens = Math.max(10, Math.round((originalUserPromptEntry2.content || '').length / 4));
             if (shouldAnalyzePageContentForRegen) regenEstTokens += 6000;
             this.startPromptProcessingProgress(messageDiv, regenEstTokens);
         }
 
         try {
-            const promptApi = window.LanguageModel || window.ai?.languageModel;
-            if (this.isGeminiNanoModel(this.selectedModelId) && promptApi) {
-                await this.handleGeminiNanoDirectStream({
-                    modelId: this.selectedModelId,
-                    userPrompt: originalUserPromptEntry2.content,
-                    conversationHistory: historyForApi.map(msg => ({ role: msg.role, content: msg.content })),
-                    shouldAnalyzePageContent: shouldAnalyzePageContentForRegen,
-                    tabId: tabIdForRegen,
-                    tabUrl: tabUrlForRegen
-                }, messageDiv);
-                return;
-            }
-
             let response = await chrome.runtime.sendMessage({
                 type: 'REGENERATE_ASSISTANT_RESPONSE',
                 payload: {
@@ -4364,14 +3480,6 @@ class ChatController {
                 stopBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12"></rect></svg>';
                 stopBtn.addEventListener('click', () => {
                     this.stopGeneration = true;
-                    if (this.currentNanoAbort) {
-                        try { this.currentNanoAbort.abort(new DOMException('User stopped generation', 'AbortError')); } catch (_) {}
-                        this.currentNanoAbort = null;
-                    }
-                    if (this.currentNanoSession) {
-                        try { this.currentNanoSession.destroy?.(); } catch (_) {}
-                        this.currentNanoSession = null;
-                    }
                     if (this.isPromptProcessing) {
                         this.stopPromptProcessingProgress(false);
                     }
@@ -4398,41 +3506,12 @@ class ChatController {
         }
     }
 
-    isGeminiNanoModel(modelId = this.selectedModelId) {
-        if (!modelId) return false;
-        if (modelId === 'gemini-nano') return true;
-        if (!this.models) return false;
-        const model = this.models.find(m => m.id === modelId);
-        if (!model) return false;
-        if (model.isBuiltIn || model.id === 'gemini-nano') return true;
-        const ep = (model.serverEndpoint || model.endpoint || '').toLowerCase();
-        return ep.includes('chrome://ai') || (model.label && model.label.toLowerCase().includes('nano'));
-    }
-
     isLocalModel(modelId = this.selectedModelId) {
         if (!this.models) return false;
         const model = this.models.find(m => m.id === modelId);
         if (!model) return false;
-        if (this.isGeminiNanoModel(modelId)) return true;
         const ep = (model.serverEndpoint || model.endpoint || '').toLowerCase();
         return ep.includes('localhost') || ep.includes('127.0.0.1') || ep.includes('::1') || ep.includes('.local');
-    }
-
-    updateNanoStatus(messageDiv, statusText) {
-        if (!messageDiv || !statusText) return;
-        let statusEl = messageDiv.querySelector('.nano-live-status');
-        if (!statusEl) {
-            const indicator = messageDiv.querySelector('#loading-indicator, .local-prompt-progress');
-            if (indicator) {
-                statusEl = document.createElement('div');
-                statusEl.className = 'nano-live-status';
-                statusEl.style.cssText = 'font-size: 11px; color: var(--text-muted, #64748b); margin-top: 6px; text-align: center; font-style: italic;';
-                indicator.appendChild(statusEl);
-            }
-        }
-        if (statusEl) {
-            statusEl.textContent = statusText;
-        }
     }
 
     startPromptProcessingProgress(messageDiv, estimatedTokens, modelId = this.selectedModelId) {
@@ -4443,21 +3522,16 @@ class ChatController {
 
         const model = this.models?.find(m => m.id === modelId);
         const modelKey = model ? (model.id || model.label || 'default') : 'default';
-        const isNano = this.isGeminiNanoModel(modelId);
 
         // Intelligent base speed estimate based on model size/architecture
         let defaultSpeed = 70;
-        if (isNano) {
-            defaultSpeed = 40; // On-device prompt prefill speed (tok/s)
-        } else {
-            const nameLower = (model?.modelRequestName || model?.label || '').toLowerCase();
-            if (nameLower.includes('27b') || nameLower.includes('32b') || nameLower.includes('70b')) {
-                defaultSpeed = 25;
-            } else if (nameLower.includes('7b') || nameLower.includes('8b') || nameLower.includes('9b') || nameLower.includes('14b')) {
-                defaultSpeed = 50;
-            } else if (nameLower.includes('1b') || nameLower.includes('2b') || nameLower.includes('3b') || nameLower.includes('4b')) {
-                defaultSpeed = 110;
-            }
+        const nameLower = (model?.modelRequestName || model?.label || '').toLowerCase();
+        if (nameLower.includes('27b') || nameLower.includes('32b') || nameLower.includes('70b')) {
+            defaultSpeed = 25;
+        } else if (nameLower.includes('7b') || nameLower.includes('8b') || nameLower.includes('9b') || nameLower.includes('14b')) {
+            defaultSpeed = 50;
+        } else if (nameLower.includes('1b') || nameLower.includes('2b') || nameLower.includes('3b') || nameLower.includes('4b')) {
+            defaultSpeed = 110;
         }
 
         let learnedSpeed = defaultSpeed;
@@ -4472,28 +3546,22 @@ class ChatController {
         this.promptProcessingExpectedDurationSec = expectedDurationSec;
         this.promptProcessingLearnedSpeed = learnedSpeed;
 
-        const badgeLabel = isNano ? '⚡ On-Device • Gemini Nano' : 'Local Model';
-        const badgeDotColor = isNano ? '#10b981' : '#3b82f6';
-        const titleText = isNano ? 'კონტექსტის ანალიზი...' : 'Processing Prompt';
-        const initialStatus = isNano ? 'მოდელი ამუშავებს მონაცემებს ლოკალურად თქვენს მოწყობილობაზე...' : '';
-
         const indicator = messageDiv.querySelector('#loading-indicator');
         if (indicator) {
             indicator.className = 'local-prompt-progress';
             indicator.innerHTML = `
                 <div class="lpp-header">
-                    <div class="lpp-badge"><span class="lpp-pulse-dot" style="background: ${badgeDotColor};"></span> ${badgeLabel}</div>
-                    <div class="lpp-title">${titleText}</div>
+                    <div class="lpp-badge"><span class="lpp-pulse-dot"></span> Local Model</div>
+                    <div class="lpp-title">Processing Prompt</div>
                     <div class="lpp-percentage">0%</div>
                 </div>
                 <div class="lpp-bar-track">
-                    <div class="lpp-bar-fill" style="width: 0%; ${isNano ? 'background: linear-gradient(90deg, #10b981, #06b6d4);' : ''}"></div>
+                    <div class="lpp-bar-fill" style="width: 0%;"></div>
                 </div>
                 <div class="lpp-footer">
                     <div class="lpp-tokens">0 / ${estimatedTokens.toLocaleString()} tokens</div>
                     <div class="lpp-time">⏱️ 0.0s</div>
                 </div>
-                ${initialStatus ? `<div class="nano-live-status" style="font-size: 11px; color: var(--text-muted, #64748b); margin-top: 6px; text-align: center; font-style: italic;">${initialStatus}</div>` : ''}
             `;
         }
 

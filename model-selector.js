@@ -113,13 +113,6 @@ class ModelSelector {
         if (selectedModel.webSearchSupport) {
             badgesContainer.appendChild(this.createIcon('web', 'Web Search Supported'));
         }
-        if (selectedModel.isBuiltIn || selectedModel.id === 'gemini-nano' || selectedModel.serverEndpoint === 'chrome://ai') {
-            const onDeviceIcon = document.createElement('span');
-            onDeviceIcon.className = 'model-badge-icon on-device';
-            onDeviceIcon.title = 'On-Device AI (Chrome Built-in)';
-            onDeviceIcon.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
-            badgesContainer.appendChild(onDeviceIcon);
-        }
 
         const chevron = document.createElement('span');
         chevron.className = 'selector-chevron';
@@ -186,13 +179,6 @@ class ModelSelector {
             if (model.thinkSupport) badges.appendChild(this.createIcon('think', 'Thinking'));
             if (model.webSearchSupport) badges.appendChild(this.createIcon('web', 'Web Search'));
             if (model.webScrapingSupport) badges.appendChild(this.createIcon('scrape', 'Web Scraping'));
-            if (model.isBuiltIn || model.id === 'gemini-nano' || model.serverEndpoint === 'chrome://ai') {
-                const onDeviceBadge = document.createElement('span');
-                onDeviceBadge.className = 'model-badge-icon on-device';
-                onDeviceBadge.title = 'On-Device AI (Chrome Built-in)';
-                onDeviceBadge.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
-                badges.appendChild(onDeviceBadge);
-            }
 
             leftGroup.appendChild(name);
             leftGroup.appendChild(badges);
@@ -222,9 +208,7 @@ class ModelSelector {
             }
 
             // Calculate price display (approximate)
-            if (model.isBuiltIn || model.id === 'gemini-nano' || model.serverEndpoint === 'chrome://ai') {
-                details.push('Free • On-Device (Chrome AI)');
-            } else if (model.promptTokenCost || model.completionTokenCost) {
+            if (model.promptTokenCost || model.completionTokenCost) {
                 const input = model.promptTokenCost || 0;
                 const output = model.completionTokenCost || 0;
                 details.push(`$${input}/$${output} per 1M`);

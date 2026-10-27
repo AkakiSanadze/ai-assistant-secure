@@ -490,50 +490,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                     });
                 return true;
 
-            case 'OFFSCREEN_NANO_DELTA': {
-                const { streamId: sId, delta } = message.payload || {};
-                const streamInfo = activeStreams[sId];
-                if (streamInfo && delta) {
-                    streamInfo.pendingContent = (streamInfo.pendingContent || '') + delta;
-                    streamInfo.totalChars = (streamInfo.totalChars || 0) + delta.length;
-                    streamInfo.completionTokens = Math.max(1, Math.round(streamInfo.totalChars / 4));
-                    if (streamInfo.resolveWait) {
-                        streamInfo.resolveWait();
-                        streamInfo.resolveWait = null;
-                    }
-                }
-                sendResponse({ success: true });
-                return true;
-            }
-
-            case 'OFFSCREEN_NANO_DONE': {
-                const { streamId: sId } = message.payload || {};
-                const streamInfo = activeStreams[sId];
-                if (streamInfo) {
-                    streamInfo.isDone = true;
-                    if (streamInfo.resolveWait) {
-                        streamInfo.resolveWait();
-                        streamInfo.resolveWait = null;
-                    }
-                }
-                sendResponse({ success: true });
-                return true;
-            }
-
-            case 'OFFSCREEN_NANO_ERROR': {
-                const { streamId: sId, error: nanoErr } = message.payload || {};
-                const streamInfo = activeStreams[sId];
-                if (streamInfo) {
-                    streamInfo.error = nanoErr;
-                    streamInfo.isDone = true;
-                    if (streamInfo.resolveWait) {
-                        streamInfo.resolveWait();
-                        streamInfo.resolveWait = null;
-                    }
-                }
-                sendResponse({ success: true });
-                return true;
-            }
 
             case MessageType.SAVE_CHAT_HISTORY:
                 saveChatHistory(message.payload)
@@ -689,13 +645,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 sendResponse({ success: true });
                 return false;
 
-            case 'CHECK_PROMPT_API_AVAILABILITY':
-            case 'START_OFFSCREEN_NANO_STREAM':
-            case 'STOP_OFFSCREEN_NANO_STREAM':
-            case 'STOP_ALL_OFFSCREEN_NANO':
-                // Handled by offscreen document, ignore in background
-                return;
-
             default:
                 // Do not return false as it can abort other extension context listeners
                 return;
@@ -755,10 +704,6 @@ async function handleStopStreaming(payload) {
     if (activeStreams[streamId]) {
         const streamInfo = activeStreams[streamId];
         const reader = streamInfo.reader;
-        if (streamInfo.session) {
-            try { streamInfo.session.destroy?.(); } catch (_) {}
-        }
-        chrome.runtime.sendMessage({ type: 'STOP_OFFSCREEN_NANO_STREAM', payload: { streamId } }).catch(() => {});
 
         // Log the stream activity and calculate metrics before closing it
         const metrics = await finalizeAndLogStream(streamId);
@@ -868,10 +813,6 @@ async function handleSendChatMessage(payload) {
 
     let selectedModel = allModels.find(m => m.id === modelId);
 
-    if (!selectedModel && isGeminiNanoModel(modelId)) {
-        selectedModel = DEFAULT_GEMINI_NANO_MODEL;
-    }
-
     if (!selectedModel && allModels.length > 0) {
         console.warn(`[BACKGROUND_SCRIPT] Model with ID ${modelId} not found. Falling back to default or first available model.`);
         selectedModel = allModels.find(m => m.isDefault) || allModels[0];
@@ -882,10 +823,6 @@ async function handleSendChatMessage(payload) {
     if (!selectedModel) {
         console.error(`[BACKGROUND_SCRIPT] Model with ID ${modelId} not found, and no other models available.`);
         return { success: false, error: 'No AI models found. Please configure a model in Settings.' };
-    }
-
-    if (isGeminiNanoModel(selectedModel)) {
-        return await handleGeminiNanoNonStreaming(payload, selectedModel);
     }
 
     console.log(`[BACKGROUND_SCRIPT] Selected model: ${selectedModel.label}, thinkSupport: ${selectedModel.thinkSupport}, modelRequestName: ${selectedModel.modelRequestName}`);
@@ -1075,7 +1012,6 @@ const MAX_BACKOFF_MS = 30000; // Cap at 30 seconds to avoid multi-minute waits
 
 function isLocalEndpoint(urlStr) {
     if (!urlStr) return false;
-    if (urlStr === 'chrome://ai' || urlStr.startsWith('chrome://')) return true;
     try {
         const url = new URL(urlStr);
         return url.hostname === 'localhost' ||
@@ -2063,374 +1999,12 @@ async function finalizeAndLogStream(streamId) {
     }
 }
 
-const DEFAULT_GEMINI_NANO_MODEL = {
-    id: 'gemini-nano',
-    label: 'Gemini Nano (Chrome Built-in)',
-    modelRequestName: 'gemini-nano',
-    serverEndpoint: 'chrome://ai',
-    apiKey: 'not-needed',
-    contextSize: 4096,
-    maxCompletionTokens: 2048,
-    promptTokenCost: 0,
-    completionTokenCost: 0,
-    thinkSupport: false,
-    visionSupport: false,
-    webSearchSupport: false,
-    webScrapingSupport: false,
-    systemPrompt: 'You are a helpful on-device assistant powered by Chrome Gemini Nano.',
-    isBuiltIn: true,
-    isDefault: false
-};
-
-function isGeminiNanoModel(modelOrId) {
-    if (!modelOrId) return false;
-    if (typeof modelOrId === 'string') {
-        const id = modelOrId.toLowerCase();
-        return id === 'gemini-nano' || id.includes('gemini-nano');
-    }
-    const id = (modelOrId.id || '').toLowerCase();
-    const endpoint = (modelOrId.serverEndpoint || '').toLowerCase();
-    const reqName = (modelOrId.modelRequestName || '').toLowerCase();
-    return id === 'gemini-nano' || endpoint === 'chrome://ai' || reqName === 'gemini-nano' || !!modelOrId.isBuiltIn;
-}
-
-async function getWorkerPromptApiAvailability() {
-    try {
-        const langOptions = {
-            expectedInputs: [{ type: 'text', languages: ['en'] }],
-            expectedOutputs: [{ type: 'text', languages: ['en'] }]
-        };
-        if (typeof globalThis.LanguageModel !== 'undefined' && typeof globalThis.LanguageModel.availability === 'function') {
-            try { return await globalThis.LanguageModel.availability(langOptions); } catch (_) {
-                return await globalThis.LanguageModel.availability();
-            }
-        }
-        if (typeof globalThis.ai?.languageModel !== 'undefined') {
-            if (typeof globalThis.ai.languageModel.capabilities === 'function') {
-                try {
-                    const caps = await globalThis.ai.languageModel.capabilities(langOptions);
-                    return caps.available;
-                } catch (_) {
-                    const caps = await globalThis.ai.languageModel.capabilities();
-                    return caps.available;
-                }
-            }
-            if (typeof globalThis.ai.languageModel.availability === 'function') {
-                try { return await globalThis.ai.languageModel.availability(langOptions); } catch (_) {
-                    return await globalThis.ai.languageModel.availability();
-                }
-            }
-        }
-    } catch (e) {
-        console.warn('[BACKGROUND_SCRIPT] Worker Prompt API check:', e.message);
-    }
-    return null;
-}
-
-async function checkAnyPromptApiAvailability() {
-    const workerAvail = await getWorkerPromptApiAvailability();
-    if (workerAvail && workerAvail !== 'unavailable' && workerAvail !== 'no') {
-        return { context: 'worker', availability: workerAvail };
-    }
-
-    try {
-        await createOffscreenDocument('offscreen.html');
-        // Give offscreen document 150ms to boot up its listeners if freshly created
-        await new Promise(r => setTimeout(r, 150));
-        const offscreenRes = await chrome.runtime.sendMessage({ type: 'CHECK_PROMPT_API_AVAILABILITY' });
-        if (offscreenRes && offscreenRes.success && offscreenRes.availability) {
-            return { context: 'offscreen', availability: offscreenRes.availability };
-        }
-    } catch (e) {
-        console.warn('[BACKGROUND_SCRIPT] Offscreen Prompt API check:', e.message);
-    }
-
-    if (workerAvail) {
-        return { context: 'worker', availability: workerAvail };
-    }
-
-    return { context: 'none', availability: 'unavailable' };
-}
-
-async function startGeminiNanoStream(payload, modelConfig) {
-    const { streamId, userPrompt, shouldAnalyzePageContent, tabId, tabUrl, conversationHistory } = payload;
-    const model = modelConfig || DEFAULT_GEMINI_NANO_MODEL;
-
-    // Check availability
-    const { context, availability } = await checkAnyPromptApiAvailability();
-
-    if (availability === 'unavailable' || availability === 'no' || context === 'none') {
-        return {
-            success: false,
-            error: 'Gemini Nano (Prompt API) მიუწვდომელია თქვენს ბრაუზერში.\n\n' +
-                   'გასააქტიურებლად:\n' +
-                   '1. chrome://flags/#prompt-api-for-gemini-nano -> Enabled\n' +
-                   '2. chrome://flags/#optimization-guide-on-device-model -> Enabled BypassPerfRequirement\n' +
-                   '3. გადატვირთეთ Chrome (Relaunch) და chrome://components-ში შეამოწმეთ Optimization Guide On Device Model.'
-        };
-    }
-
-    // Sliding window prompt construction (Nano context limit is ~4,096 tokens)
-    const systemPrompt = model.systemPrompt || 'You are a helpful on-device assistant powered by Chrome Gemini Nano. Please format your response in clean Markdown.';
-
-    let pageContextText = '';
-    if (shouldAnalyzePageContent && tabId && tabUrl) {
-        try {
-            const analysisResult = await analyzePageContent(tabId, tabUrl);
-            if (analysisResult && analysisResult.success && analysisResult.content) {
-                pageContextText = analysisResult.content.substring(0, 5000);
-            }
-        } catch (err) {
-            console.warn('[GEMINI_NANO] Error analyzing page for Nano:', err);
-        }
-    }
-
-    let historyText = '';
-    if (Array.isArray(conversationHistory) && conversationHistory.length > 0) {
-        const recentMessages = conversationHistory.slice(-6);
-        const historyParts = [];
-        let runningChars = 0;
-        for (let i = recentMessages.length - 1; i >= 0; i--) {
-            const msg = recentMessages[i];
-            if (!msg || !msg.content || msg.role === 'system') continue;
-            const text = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
-            if (runningChars + text.length > 5000) break;
-            runningChars += text.length;
-            historyParts.unshift(`${msg.role === 'user' ? 'User' : 'Assistant'}: ${text}`);
-        }
-        historyText = historyParts.join('\n\n');
-    }
-
-    let fullPrompt = '';
-    if (pageContextText) {
-        fullPrompt += `[Webpage Context from ${tabUrl}]\n${pageContextText}\n\n`;
-    }
-    if (historyText) {
-        fullPrompt += `[Conversation History]\n${historyText}\n\n`;
-    }
-    fullPrompt += `[User Request]\n${userPrompt}`;
-
-    const promptTokens = Math.max(10, Math.ceil(fullPrompt.length / 4));
-
-    // Register stream
-    activeStreams[streamId] = {
-        startTime: Date.now(),
-        modelId: model.id,
-        completionTokens: 0,
-        totalChars: 0,
-        estimatedPromptTokens: promptTokens,
-        pendingContent: '',
-        isDone: false,
-        error: null,
-        resolveWait: null,
-        session: null,
-        webSources: []
-    };
-    streamTimestamps[streamId] = Date.now();
-
-    if (context === 'worker') {
-        (async () => {
-            const streamInfo = activeStreams[streamId];
-            let session = null;
-            try {
-                const monitorFn = (m) => {
-                    if (m && typeof m.addEventListener === 'function') {
-                        m.addEventListener('downloadprogress', (e) => {
-                            const percent = (e.total && e.total > 0) ? Math.round((e.loaded / e.total) * 100) : 0;
-                            chrome.runtime.sendMessage({
-                                type: 'GEMINI_NANO_DOWNLOAD_PROGRESS',
-                                payload: { streamId, loaded: e.loaded, total: e.total, percent }
-                            }).catch(() => {});
-                        });
-                    }
-                };
-
-                const workerPromptApi = globalThis.LanguageModel || globalThis.ai?.languageModel;
-                if (!workerPromptApi) {
-                    throw new Error('Prompt API LanguageModel not found in worker');
-                }
-
-                // Attempt 1: Modern API with initialPrompts ONLY
-                try {
-                    session = await workerPromptApi.create({
-                        expectedInputs: [{ type: 'text' }],
-                        expectedOutputs: [{ type: 'text', languages: ['en'] }],
-                        initialPrompts: [{ role: 'system', content: systemPrompt }],
-                        monitor: monitorFn
-                    });
-                } catch (err1) {
-                    console.warn('[BACKGROUND_SCRIPT] Worker initialPrompts create failed, trying systemPrompt only:', err1);
-                    // Attempt 2: Legacy API with systemPrompt ONLY
-                    try {
-                        session = await workerPromptApi.create({
-                            expectedOutputs: [{ type: 'text', languages: ['en'] }],
-                            systemPrompt: systemPrompt,
-                            monitor: monitorFn
-                        });
-                    } catch (err2) {
-                        session = await workerPromptApi.create({ monitor: monitorFn });
-                    }
-                }
-
-                if (streamInfo) streamInfo.session = session;
-
-                let stream = null;
-                try {
-                    if (typeof session.promptStreaming === 'function') {
-                        stream = session.promptStreaming(fullPrompt);
-                    }
-                } catch (e) {
-                    console.warn('[GEMINI_NANO] promptStreaming failed, using prompt:', e);
-                }
-
-                let previousText = '';
-
-                if (stream && typeof stream.getReader === 'function') {
-                    const reader = stream.getReader();
-                    while (true) {
-                        if (!activeStreams[streamId]) break;
-                        const { value, done } = await reader.read();
-                        if (done) break;
-                        const chunk = value || '';
-                        let delta = '';
-                        if (chunk.startsWith(previousText)) {
-                            delta = chunk.slice(previousText.length);
-                            previousText = chunk;
-                        } else {
-                            delta = chunk;
-                            previousText += chunk;
-                        }
-
-                        if (delta && streamInfo) {
-                            streamInfo.pendingContent = (streamInfo.pendingContent || '') + delta;
-                            streamInfo.totalChars = (streamInfo.totalChars || 0) + delta.length;
-                            streamInfo.completionTokens = Math.max(1, Math.round(streamInfo.totalChars / 4));
-                            if (streamInfo.resolveWait) {
-                                streamInfo.resolveWait();
-                                streamInfo.resolveWait = null;
-                            }
-                        }
-                    }
-                } else if (stream) {
-                    for await (const chunk of stream) {
-                        if (!activeStreams[streamId]) break;
-
-                        let delta = '';
-                        if (chunk.startsWith(previousText)) {
-                            delta = chunk.slice(previousText.length);
-                            previousText = chunk;
-                        } else {
-                            delta = chunk;
-                            previousText += chunk;
-                        }
-
-                        if (delta && streamInfo) {
-                            streamInfo.pendingContent = (streamInfo.pendingContent || '') + delta;
-                            streamInfo.totalChars = (streamInfo.totalChars || 0) + delta.length;
-                            streamInfo.completionTokens = Math.max(1, Math.round(streamInfo.totalChars / 4));
-                            if (streamInfo.resolveWait) {
-                                streamInfo.resolveWait();
-                                streamInfo.resolveWait = null;
-                            }
-                        }
-                    }
-                } else {
-                    const res = await session.prompt(fullPrompt);
-                    if (streamInfo) {
-                        streamInfo.pendingContent = res || '';
-                        streamInfo.totalChars = (res || '').length;
-                        streamInfo.completionTokens = Math.max(1, Math.round(streamInfo.totalChars / 4));
-                        if (streamInfo.resolveWait) {
-                            streamInfo.resolveWait();
-                            streamInfo.resolveWait = null;
-                        }
-                    }
-                }
-
-                if (streamInfo) {
-                    streamInfo.isDone = true;
-                    if (streamInfo.resolveWait) {
-                        streamInfo.resolveWait();
-                        streamInfo.resolveWait = null;
-                    }
-                }
-            } catch (err) {
-                console.error('[GEMINI_NANO] Worker stream pump error:', err);
-                if (streamInfo) {
-                    streamInfo.error = err.message || 'Gemini Nano processing error';
-                    streamInfo.isDone = true;
-                    if (streamInfo.resolveWait) {
-                        streamInfo.resolveWait();
-                        streamInfo.resolveWait = null;
-                    }
-                }
-            } finally {
-                try { session?.destroy?.(); } catch (_) {}
-            }
-        })();
-    } else {
-        // Offscreen execution
-        (async () => {
-            const streamInfo = activeStreams[streamId];
-            try {
-                await createOffscreenDocument('offscreen.html');
-                const startRes = await chrome.runtime.sendMessage({
-                    type: 'START_OFFSCREEN_NANO_STREAM',
-                    payload: { streamId, prompt: fullPrompt, systemPrompt }
-                });
-                if (!startRes || !startRes.success) {
-                    throw new Error(startRes?.error || 'Failed to start offscreen Gemini Nano stream');
-                }
-            } catch (err) {
-                console.error('[GEMINI_NANO] Offscreen delegate error:', err);
-                if (streamInfo) {
-                    streamInfo.error = err.message || 'Offscreen Gemini Nano error';
-                    streamInfo.isDone = true;
-                    if (streamInfo.resolveWait) {
-                        streamInfo.resolveWait();
-                        streamInfo.resolveWait = null;
-                    }
-                }
-            }
-        })();
-    }
-
-    return {
-        success: true,
-        streaming: true,
-        streamId: streamId,
-        promptTokens: promptTokens,
-        webSources: []
-    };
-}
-
-async function handleGeminiNanoNonStreaming(payload, modelConfig) {
-    const streamId = payload.streamId || `nano_sync_${Date.now()}`;
-    const streamRes = await startGeminiNanoStream({ ...payload, streamId }, modelConfig);
-    if (!streamRes.success) return streamRes;
-
-    let fullText = '';
-    while (true) {
-        const chunkRes = await handleStreamChunk({ streamId });
-        if (chunkRes.chunk) fullText += chunkRes.chunk;
-        if (chunkRes.done) {
-            return {
-                success: chunkRes.success,
-                error: chunkRes.error,
-                data: fullText,
-                metrics: chunkRes.metrics
-            };
-        }
-    }
-}
-
 async function handleStartStreaming(payload) {
     const { streamId, modelId } = payload;
 
     if (activeStreams[streamId]) {
         try {
             if (activeStreams[streamId].reader) await activeStreams[streamId].reader.cancel();
-            if (activeStreams[streamId].session) activeStreams[streamId].session.destroy?.();
         } catch (error) {
             console.warn(`[BACKGROUND_SCRIPT] Error cancelling existing reader/session: ${error.message}`);
         }
@@ -2438,15 +2012,6 @@ async function handleStartStreaming(payload) {
     }
 
     try {
-        // Check if requested model is Gemini Nano
-        const storageResult = await chrome.storage.local.get('models');
-        const allModels = storageResult.models || [];
-        const targetModel = allModels.find(m => m.id === modelId);
-
-        if (isGeminiNanoModel(modelId) || (targetModel && isGeminiNanoModel(targetModel))) {
-            return await startGeminiNanoStream(payload, targetModel);
-        }
-
         const response = await handleSendChatMessage(payload);
 
         if (response.success && response.streaming && response.stream) {
