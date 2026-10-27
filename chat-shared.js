@@ -1947,7 +1947,11 @@ class ChatController {
 
         let percent = 0;
         let statusText = '';
-        if (totalBytes && totalBytes > 0) {
+        if ((!totalBytes || totalBytes === 1) && loadedBytes >= 0 && loadedBytes <= 1) {
+            // Modern Prompt API reports progress as a fraction (loaded 0..1, total 1)
+            percent = Math.min(100, Math.round(loadedBytes * 100));
+            statusText = `ჩამოტვირთვა მიმდინარეობს: ${percent}%`;
+        } else if (totalBytes && totalBytes > 0) {
             percent = Math.min(100, Math.round((loadedBytes / totalBytes) * 100));
             const loadedMb = (loadedBytes / (1024 * 1024)).toFixed(1);
             const totalMb = (totalBytes / (1024 * 1024)).toFixed(1);
@@ -2196,10 +2200,23 @@ class ChatController {
 
         const startTime = Date.now();
         let createTimeoutId = null;
+        let downloadStallMode = false;
+        let availabilityPollId = null;
+        const NANO_STALL_MESSAGE =
+            'Gemini Nano-ს ჩამოტვირთვა Chrome-ში გაჭედილია (90 წამია პროგრესი 0%-ზეა).\n' +
+            'ეს Chrome-ის მხარის პრობლემაა და არა გაფართოების. შეამოწმეთ:\n' +
+            '1. გახსენით chrome://on-device-internals → Model Status (ჩანს ჩამოტვირთვის რეალური სტატუსი და შეცდომა).\n' +
+            '2. დისკზე საჭიროა მინიმუმ 22 GB თავისუფალი ადგილი (Chrome-ის მოთხოვნა).\n' +
+            '3. ინტერნეტი უნდა იყოს unmetered (არა მობილური hotspot / ლიმიტიანი Wi-Fi).\n' +
+            '4. chrome://components → Optimization Guide On Device Model → Check for update.\n' +
+            '5. ბოლო ვარიანტი: Chrome-ის სრული გადატვირთვა (Relaunch).';
         const resetCreateTimeout = (timeoutMs = 60000) => {
             if (createTimeoutId) clearTimeout(createTimeoutId);
             createTimeoutId = setTimeout(() => {
-                abortController.abort(new DOMException(`Gemini Nano-ს სესიის შექმნას ${(timeoutMs / 1000).toFixed(0)} წამზე მეტი დასჭირდა და შეწყდა (Create Timeout).`, 'TimeoutError'));
+                const msg = downloadStallMode
+                    ? NANO_STALL_MESSAGE
+                    : `Gemini Nano-ს სესიის შექმნას ${(timeoutMs / 1000).toFixed(0)} წამზე მეტი დასჭირდა და შეწყდა (Create Timeout).`;
+                abortController.abort(new DOMException(msg, 'TimeoutError'));
             }, timeoutMs);
         };
         resetCreateTimeout(60000);
@@ -2309,15 +2326,32 @@ class ChatController {
                 return;
             }
 
-            // If actively downloading, configure 15-minute download allowance and show downloading card
+            // If actively downloading: stall watchdog (90s without any progress => abort with diagnosis)
             if (isDownloading) {
-                resetCreateTimeout(900000); // 15 minutes
+                downloadStallMode = true;
+                resetCreateTimeout(90000);
                 this.renderNanoDownloadCard(assistantMessageDiv, {
                     altModel,
                     onSwitchAlt: onSwitchToAltModel,
                     initialPercent: 0,
                     initialStatusText: 'Chrome-ის ფონური სერვისი იწერს მოდელს (~2–4 GB)...'
                 });
+
+                // Poll availability: if Chrome finishes downloading in the background, stop stall-watchdog
+                if (typeof promptApi.availability === 'function') {
+                    availabilityPollId = setInterval(async () => {
+                        try {
+                            const st = await promptApi.availability(langOptions);
+                            if (st === 'available' || st === 'readily') {
+                                clearInterval(availabilityPollId);
+                                availabilityPollId = null;
+                                downloadStallMode = false;
+                                resetCreateTimeout(60000); // model on disk now, allow normal load time
+                                this.updateNanoDownloadProgress(assistantMessageDiv, 1, 1);
+                            }
+                        } catch (_) {}
+                    }, 5000);
+                }
             }
 
             // 2. Fetch page context / YouTube transcript if needed (with 8s timeout safeguard)
@@ -2386,7 +2420,7 @@ class ChatController {
             const monitorCallback = (m) => {
                 if (m && typeof m.addEventListener === 'function') {
                     m.addEventListener('downloadprogress', (e) => {
-                        resetCreateTimeout(900000); // Keep extending 15m timer while actively downloading
+                        if (downloadStallMode) resetCreateTimeout(90000); // progress arrived -> reset stall watchdog
                         this.updateNanoDownloadProgress(assistantMessageDiv, e.loaded, e.total);
                         const percent = (e.total && e.total > 0) ? Math.round((e.loaded / e.total) * 100) : 0;
                         this.setNanoPhase(assistantMessageDiv, 'init', `მოდელის ჩამოტვირთვა: ${percent}%...`, 'active');
@@ -2401,6 +2435,9 @@ class ChatController {
 
             clearTimeout(createTimeoutId);
             createTimeoutId = null;
+            if (availabilityPollId) { clearInterval(availabilityPollId); availabilityPollId = null; }
+            downloadStallMode = false;
+            assistantMessageDiv?.querySelector('.nano-download-card')?.remove();
 
             this.currentNanoSession = session;
             const initElapsed = (Date.now() - tInitStart) / 1000;
@@ -2556,6 +2593,7 @@ class ChatController {
             this.handleChatError(err, payload, assistantMessageDiv);
         } finally {
             if (createTimeoutId) clearTimeout(createTimeoutId);
+            if (availabilityPollId) clearInterval(availabilityPollId);
             this.currentNanoAbort = null;
             this.isGenerating = false;
             this.toggleStopButton(false);
