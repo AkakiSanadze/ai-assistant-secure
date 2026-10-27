@@ -1889,6 +1889,86 @@ class ChatController {
         }
     }
 
+    renderNanoDownloadCard(messageDiv, { altModel, onSwitchAlt, initialPercent = 0, initialStatusText = '' } = {}) {
+        const tracker = this.renderNanoPhaseTracker(messageDiv);
+        const list = tracker.querySelector('.nano-phase-list');
+        if (!list) return null;
+
+        let downloadCard = list.querySelector('.nano-download-card');
+        if (!downloadCard) {
+            downloadCard = document.createElement('div');
+            downloadCard.className = 'nano-download-card';
+            downloadCard.style.cssText = 'padding: 8px 4px; display: flex; flex-direction: column; gap: 8px;';
+            list.appendChild(downloadCard);
+        }
+
+        const altModelHtml = altModel ? `
+            <div style="margin-top: 6px; padding-top: 8px; border-top: 1px dashed rgba(16, 185, 129, 0.25); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                <span style="font-size: 11.5px; color: var(--text-secondary, #64748b);">არ გსურთ ლოდინი?</span>
+                <button type="button" class="nano-switch-alt-btn kc-btn" style="background: #3b82f6; color: #fff; padding: 5px 12px; border-radius: 6px; font-weight: 600; font-size: 11.5px; cursor: pointer; border: none; display: inline-flex; align-items: center; gap: 5px;">
+                    <span>🔄 სანამ იწერება, გააგრძელე ${escapeHtml(altModel.label)}-ით</span>
+                </button>
+            </div>
+        ` : '';
+
+        downloadCard.innerHTML = `
+            <div style="font-weight: 600; font-size: 12.5px; color: var(--text-color, #1e293b); display: flex; align-items: center; gap: 6px;">
+                <span>📥 მიმდინარეობს Gemini Nano-ს ჩამოტვირთვა (~2–4 GB)</span>
+            </div>
+            <div style="font-size: 11.5px; color: var(--text-secondary, #64748b); line-height: 1.45;">
+                Chrome ფონურ რეჟიმში იწერს On-Device AI მოდელს Google-ის სერვერებიდან. გადმოწერის შემდეგ მოდელი იმუშავებს მყისიერად, ოფლაინში და სრულიად უფასოდ.
+            </div>
+            <div class="nano-download-progress-wrap" style="background: rgba(0,0,0,0.08); border-radius: 6px; height: 10px; overflow: hidden; position: relative;">
+                <div class="nano-download-progress-bar" style="width: ${initialPercent}%; height: 100%; background: linear-gradient(90deg, #10b981, #059669); transition: width 0.3s ease;"></div>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary, #64748b); font-family: monospace;">
+                <span class="nano-download-status-text">${escapeHtml(initialStatusText || 'Chrome-ის ფონური სერვისი იწერს მოდელს...')}</span>
+                <span class="nano-download-percent-text">${initialPercent}%</span>
+            </div>
+            <div style="font-size: 11px; color: var(--text-secondary, #64748b); background: rgba(59, 130, 246, 0.06); border: 1px solid rgba(59, 130, 246, 0.15); border-radius: 6px; padding: 6px 8px; line-height: 1.4;">
+                💡 <strong>რჩევა:</strong> ჩამოტვირთვის სტატუსის სანახავად გახსენით ბრაუზერში: <code style="font-family: monospace; font-size: 10.5px; background: rgba(0,0,0,0.05); padding: 1px 4px; border-radius: 3px;">chrome://components</code> და შეამოწმეთ <strong>Optimization Guide On Device Model</strong>.
+            </div>
+            ${altModelHtml}
+        `;
+
+        if (altModel && onSwitchAlt) {
+            const switchBtn = downloadCard.querySelector('.nano-switch-alt-btn');
+            if (switchBtn) {
+                switchBtn.addEventListener('click', onSwitchAlt, { once: true });
+            }
+        }
+
+        return downloadCard;
+    }
+
+    updateNanoDownloadProgress(messageDiv, loadedBytes, totalBytes) {
+        const card = messageDiv?.querySelector('.nano-download-card');
+        if (!card) return;
+
+        let percent = 0;
+        let statusText = '';
+        if (totalBytes && totalBytes > 0) {
+            percent = Math.min(100, Math.round((loadedBytes / totalBytes) * 100));
+            const loadedMb = (loadedBytes / (1024 * 1024)).toFixed(1);
+            const totalMb = (totalBytes / (1024 * 1024)).toFixed(1);
+            statusText = `ჩამოტვირთულია: ${loadedMb} MB / ${totalMb} MB`;
+        } else if (loadedBytes > 0) {
+            const loadedMb = (loadedBytes / (1024 * 1024)).toFixed(1);
+            statusText = `ჩამოტვირთულია: ${loadedMb} MB...`;
+        } else {
+            statusText = 'იტვირთება...';
+        }
+
+        const bar = card.querySelector('.nano-download-progress-bar');
+        if (bar) bar.style.width = `${percent}%`;
+
+        const statusEl = card.querySelector('.nano-download-status-text');
+        if (statusEl) statusEl.textContent = statusText;
+
+        const percentEl = card.querySelector('.nano-download-percent-text');
+        if (percentEl) percentEl.textContent = `${percent}%`;
+    }
+
     async createNanoSession(promptApi, systemPrompt, { signal, monitor } = {}) {
         const baseOptions = {
             expectedInputs: [{ type: 'text', languages: ['en'] }],
@@ -1896,6 +1976,18 @@ class ChatController {
         };
         if (signal) baseOptions.signal = signal;
         if (monitor) baseOptions.monitor = monitor;
+
+        const isAborted = (err) => {
+            return signal?.aborted ||
+                   err?.name === 'AbortError' ||
+                   err?.name === 'TimeoutError' ||
+                   err?.message?.includes('aborted') ||
+                   err?.message?.includes('Timeout');
+        };
+
+        if (signal?.aborted) {
+            throw signal.reason || new DOMException('Operation was aborted', 'AbortError');
+        }
 
         // Variant 1: Modern Prompt API with initialPrompts ONLY (Chrome 131+)
         try {
@@ -1905,8 +1997,12 @@ class ChatController {
                 initialPrompts: [{ role: 'system', content: systemPrompt }]
             });
         } catch (err1) {
-            if (err1.name === 'AbortError') throw err1;
+            if (isAborted(err1)) throw err1;
             console.warn('[NANO] Modern initialPrompts creation failed, trying legacy systemPrompt:', err1);
+        }
+
+        if (signal?.aborted) {
+            throw signal.reason || new DOMException('Operation was aborted', 'AbortError');
         }
 
         // Variant 2: Legacy Prompt API with systemPrompt ONLY
@@ -1917,19 +2013,22 @@ class ChatController {
                 systemPrompt: systemPrompt
             });
         } catch (err2) {
-            if (err2.name === 'AbortError') throw err2;
+            if (isAborted(err2)) throw err2;
             console.warn('[NANO] Legacy systemPrompt creation failed, trying bare create:', err2);
+        }
+
+        if (signal?.aborted) {
+            throw signal.reason || new DOMException('Operation was aborted', 'AbortError');
         }
 
         // Variant 3: Bare session without system instructions
         try {
             console.log('[NANO] Attempting bare session create...');
             return await promptApi.create({
-                signal: signal,
-                monitor: monitor
+                ...baseOptions
             });
         } catch (err3) {
-            if (err3.name === 'AbortError') throw err3;
+            if (isAborted(err3)) throw err3;
             console.error('[NANO] All session creation attempts failed:', err3);
             throw err3;
         }
@@ -1962,20 +2061,22 @@ class ChatController {
             }
         }
 
-        this.nanoBasePromise = this.createNanoSession(promptApi, systemPrompt, { signal, monitor });
-        const session = await this.nanoBasePromise;
-        this.nanoBasePromise = null;
+        try {
+            this.nanoBasePromise = this.createNanoSession(promptApi, systemPrompt, { signal, monitor });
+            const session = await this.nanoBasePromise;
 
-        if (session && typeof session.clone === 'function') {
-            try {
-                this.nanoBaseSession = session;
-                return await session.clone({ signal });
-            } catch (_) {
-                return session;
+            if (session && typeof session.clone === 'function') {
+                try {
+                    this.nanoBaseSession = session;
+                    return await session.clone({ signal });
+                } catch (_) {
+                    return session;
+                }
             }
+            return session;
+        } finally {
+            this.nanoBasePromise = null;
         }
-
-        return session;
     }
 
     preWarmNanoSession() {
@@ -2027,11 +2128,26 @@ class ChatController {
         }
 
         let availability = 'unknown';
+        const langOptions = {
+            expectedInputs: [{ type: 'text', languages: ['en'] }],
+            expectedOutputs: [{ type: 'text', languages: ['en'] }]
+        };
         if (typeof promptApi.availability === 'function') {
-            availability = await promptApi.availability();
+            try {
+                availability = await promptApi.availability(langOptions);
+            } catch (_) {
+                try { availability = await promptApi.availability(); } catch (_) {}
+            }
         } else if (typeof promptApi.capabilities === 'function') {
-            const caps = await promptApi.capabilities();
-            availability = caps.available;
+            try {
+                const caps = await promptApi.capabilities(langOptions);
+                availability = caps.available;
+            } catch (_) {
+                try {
+                    const caps = await promptApi.capabilities();
+                    availability = caps.available;
+                } catch (_) {}
+            }
             console.log('Capabilities:', caps);
         }
         console.log('Availability status:', availability);
@@ -2080,24 +2196,59 @@ class ChatController {
 
         const startTime = Date.now();
         let createTimeoutId = null;
-        const resetCreateTimeout = () => {
+        const resetCreateTimeout = (timeoutMs = 60000) => {
             if (createTimeoutId) clearTimeout(createTimeoutId);
             createTimeoutId = setTimeout(() => {
-                abortController.abort(new DOMException('Gemini Nano-ს სესიის შექმნას 45 წამზე მეტი დასჭირდა და შეწყდა (Create Timeout).', 'TimeoutError'));
-            }, 45000);
+                abortController.abort(new DOMException(`Gemini Nano-ს სესიის შექმნას ${(timeoutMs / 1000).toFixed(0)} წამზე მეტი დასჭირდა და შეწყდა (Create Timeout).`, 'TimeoutError'));
+            }, timeoutMs);
         };
-        resetCreateTimeout();
+        resetCreateTimeout(60000);
+
+        // Find an alternate model to offer if downloading or error occurs
+        const altModel = this.models?.find(m => m.id !== 'gemini-nano' && !m.serverEndpoint?.includes('chrome://ai') && (m.id.includes('flash') || m.id.includes('gemini') || m.id.includes('gpt')))
+            || this.models?.find(m => m.id !== 'gemini-nano' && !m.serverEndpoint?.includes('chrome://ai'))
+            || null;
+
+        const onSwitchToAltModel = () => {
+            abortController.abort(new DOMException('User switched to alternate model', 'AbortError'));
+            this.destroyNanoPhaseTracker(assistantMessageDiv);
+            if (altModel) {
+                if (this.modelSelectorInstance) {
+                    this.modelSelectorInstance.selectModel(altModel.id);
+                } else if (this.elements.modelSelector) {
+                    this.elements.modelSelector.value = altModel.id;
+                    this.handleModelChange(altModel.id);
+                }
+            }
+            if (payload && payload.userPrompt) {
+                this.elements.userInput.value = payload.userPrompt;
+                this.handleSendMessage();
+            }
+        };
 
         try {
-            // 1. Availability check
+            // 1. Availability check with expected language to avoid Chrome warning
+            const langOptions = {
+                expectedInputs: [{ type: 'text', languages: ['en'] }],
+                expectedOutputs: [{ type: 'text', languages: ['en'] }]
+            };
             let availability = 'readily';
             if (typeof promptApi.availability === 'function') {
-                try { availability = await promptApi.availability(); } catch (_) {}
+                try {
+                    availability = await promptApi.availability(langOptions);
+                } catch (_) {
+                    try { availability = await promptApi.availability(); } catch (_) {}
+                }
             } else if (typeof promptApi.capabilities === 'function') {
                 try {
-                    const caps = await promptApi.capabilities();
+                    const caps = await promptApi.capabilities(langOptions);
                     availability = caps.available;
-                } catch (_) {}
+                } catch (_) {
+                    try {
+                        const caps = await promptApi.capabilities();
+                        availability = caps.available;
+                    } catch (_) {}
+                }
             }
             console.log('[NANO] Availability state:', availability);
 
@@ -2111,21 +2262,32 @@ class ChatController {
                 );
             }
 
+            const isDownloading = (availability === 'downloading');
+
             // If model needs downloading, present honest download card with user activation button
             if (availability === 'downloadable' || availability === 'after-download') {
                 clearTimeout(createTimeoutId);
                 const tracker = this.renderNanoPhaseTracker(assistantMessageDiv);
                 const phaseList = tracker.querySelector('.nano-phase-list');
                 if (phaseList) {
+                    const altHtml = altModel ? `
+                        <button type="button" class="nano-switch-alt-prompt-btn kc-btn" style="background: #3b82f6; color: #fff; padding: 6px 14px; border-radius: 6px; font-weight: 600; font-size: 12px; cursor: pointer; border: none; display: inline-flex; align-items: center; gap: 6px;">
+                            <span>🔄 სცადე ${escapeHtml(altModel.label)}-ით</span>
+                        </button>
+                    ` : '';
+
                     phaseList.innerHTML = `
                         <div style="padding: 10px 4px;">
                             <div style="font-weight: 600; font-size: 13px; margin-bottom: 5px; color: var(--text-color, #1e293b);">📥 საჭიროა Gemini Nano-ს ერთჯერადი ჩამოტვირთვა</div>
                             <div style="font-size: 12px; color: var(--text-secondary, #64748b); margin-bottom: 10px; line-height: 1.45;">
                                 Chrome-ის On-Device მოდელი ჯერ არ არის გადმოწერილი (~2–4 GB). ჩამოტვირთვის შემდეგ მოდელი იმუშავებს სრულიად უფასოდ, ოფლაინში და მაღალი სიჩქარით.
                             </div>
-                            <button type="button" class="nano-start-download-btn kc-btn" style="background: #10b981; color: #fff; padding: 6px 14px; border-radius: 6px; font-weight: 600; font-size: 12px; cursor: pointer; border: none; display: inline-flex; align-items: center; gap: 6px;">
-                                <span>📥 Gemini Nano-ს ჩამოტვირთვა</span>
-                            </button>
+                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                <button type="button" class="nano-start-download-btn kc-btn" style="background: #10b981; color: #fff; padding: 6px 14px; border-radius: 6px; font-weight: 600; font-size: 12px; cursor: pointer; border: none; display: inline-flex; align-items: center; gap: 6px;">
+                                    <span>📥 Gemini Nano-ს ჩამოტვირთვა</span>
+                                </button>
+                                ${altHtml}
+                            </div>
                         </div>
                     `;
 
@@ -2138,8 +2300,24 @@ class ChatController {
                             await this.handleGeminiNanoDirectStream(payload, assistantMessageDiv);
                         }, { once: true });
                     }
+
+                    const switchAltBtn = phaseList.querySelector('.nano-switch-alt-prompt-btn');
+                    if (switchAltBtn && altModel) {
+                        switchAltBtn.addEventListener('click', onSwitchToAltModel, { once: true });
+                    }
                 }
                 return;
+            }
+
+            // If actively downloading, configure 15-minute download allowance and show downloading card
+            if (isDownloading) {
+                resetCreateTimeout(900000); // 15 minutes
+                this.renderNanoDownloadCard(assistantMessageDiv, {
+                    altModel,
+                    onSwitchAlt: onSwitchToAltModel,
+                    initialPercent: 0,
+                    initialStatusText: 'Chrome-ის ფონური სერვისი იწერს მოდელს (~2–4 GB)...'
+                });
             }
 
             // 2. Fetch page context / YouTube transcript if needed (with 8s timeout safeguard)
@@ -2203,12 +2381,13 @@ class ChatController {
 
             // 4. Create or reuse on-device LanguageModel session (with download monitoring & timeout)
             const tInitStart = Date.now();
-            this.setNanoPhase(assistantMessageDiv, 'init', 'Gemini Nano მოდელის ინიციალიზება...', 'active');
+            this.setNanoPhase(assistantMessageDiv, 'init', isDownloading ? 'Gemini Nano-ს ჩამოტვირთვა და ინიციალიზება...' : 'Gemini Nano მოდელის ინიციალიზება...', 'active');
 
             const monitorCallback = (m) => {
                 if (m && typeof m.addEventListener === 'function') {
                     m.addEventListener('downloadprogress', (e) => {
-                        resetCreateTimeout(); // Reset 45s timer while actively downloading
+                        resetCreateTimeout(900000); // Keep extending 15m timer while actively downloading
+                        this.updateNanoDownloadProgress(assistantMessageDiv, e.loaded, e.total);
                         const percent = (e.total && e.total > 0) ? Math.round((e.loaded / e.total) * 100) : 0;
                         this.setNanoPhase(assistantMessageDiv, 'init', `მოდელის ჩამოტვირთვა: ${percent}%...`, 'active');
                     });
@@ -2225,7 +2404,7 @@ class ChatController {
 
             this.currentNanoSession = session;
             const initElapsed = (Date.now() - tInitStart) / 1000;
-            this.setNanoPhase(assistantMessageDiv, 'init', 'მოდელი ჩატვირთულია და მზადაა', 'done', initElapsed);
+            this.setNanoPhase(assistantMessageDiv, 'init', isDownloading ? 'მოდელი წარმატებით ჩამოიტვირთა და მზადაა' : 'მოდელი ჩატვირთულია და მზადაა', 'done', initElapsed);
 
             // Quota check: if session exposes measureInputUsage / inputQuota, ensure prompt fits
             try {

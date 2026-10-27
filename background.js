@@ -2096,16 +2096,29 @@ function isGeminiNanoModel(modelOrId) {
 
 async function getWorkerPromptApiAvailability() {
     try {
+        const langOptions = {
+            expectedInputs: [{ type: 'text', languages: ['en'] }],
+            expectedOutputs: [{ type: 'text', languages: ['en'] }]
+        };
         if (typeof globalThis.LanguageModel !== 'undefined' && typeof globalThis.LanguageModel.availability === 'function') {
-            return await globalThis.LanguageModel.availability();
+            try { return await globalThis.LanguageModel.availability(langOptions); } catch (_) {
+                return await globalThis.LanguageModel.availability();
+            }
         }
         if (typeof globalThis.ai?.languageModel !== 'undefined') {
             if (typeof globalThis.ai.languageModel.capabilities === 'function') {
-                const caps = await globalThis.ai.languageModel.capabilities();
-                return caps.available;
+                try {
+                    const caps = await globalThis.ai.languageModel.capabilities(langOptions);
+                    return caps.available;
+                } catch (_) {
+                    const caps = await globalThis.ai.languageModel.capabilities();
+                    return caps.available;
+                }
             }
             if (typeof globalThis.ai.languageModel.availability === 'function') {
-                return await globalThis.ai.languageModel.availability();
+                try { return await globalThis.ai.languageModel.availability(langOptions); } catch (_) {
+                    return await globalThis.ai.languageModel.availability();
+                }
             }
         }
     } catch (e) {

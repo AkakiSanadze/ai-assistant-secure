@@ -60,16 +60,29 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 async function getOffscreenPromptAvailability() {
     try {
-        if (typeof window.LanguageModel !== 'undefined') {
-            return await window.LanguageModel.availability();
+        const langOptions = {
+            expectedInputs: [{ type: 'text', languages: ['en'] }],
+            expectedOutputs: [{ type: 'text', languages: ['en'] }]
+        };
+        if (typeof window.LanguageModel !== 'undefined' && typeof window.LanguageModel.availability === 'function') {
+            try { return await window.LanguageModel.availability(langOptions); } catch (_) {
+                return await window.LanguageModel.availability();
+            }
         }
         if (typeof window.ai?.languageModel !== 'undefined') {
             if (typeof window.ai.languageModel.capabilities === 'function') {
-                const caps = await window.ai.languageModel.capabilities();
-                return caps.available;
+                try {
+                    const caps = await window.ai.languageModel.capabilities(langOptions);
+                    return caps.available;
+                } catch (_) {
+                    const caps = await window.ai.languageModel.capabilities();
+                    return caps.available;
+                }
             }
             if (typeof window.ai.languageModel.availability === 'function') {
-                return await window.ai.languageModel.availability();
+                try { return await window.ai.languageModel.availability(langOptions); } catch (_) {
+                    return await window.ai.languageModel.availability();
+                }
             }
         }
     } catch (e) {
