@@ -692,6 +692,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             case 'CHECK_PROMPT_API_AVAILABILITY':
             case 'START_OFFSCREEN_NANO_STREAM':
             case 'STOP_OFFSCREEN_NANO_STREAM':
+            case 'STOP_ALL_OFFSCREEN_NANO':
                 // Handled by offscreen document, ignore in background
                 return;
 
@@ -2219,14 +2220,10 @@ async function startGeminiNanoStream(payload, modelConfig) {
             const streamInfo = activeStreams[streamId];
             let session = null;
             try {
-                const sessionOptions = {
-                    initialPrompts: [{ role: 'system', content: systemPrompt }],
-                    systemPrompt: systemPrompt,
-                    expectedInputs: [{ type: 'text' }],
-                    expectedOutputs: [{ type: 'text', languages: ['en'] }],
-                    monitor(m) {
+                const monitorFn = (m) => {
+                    if (m && typeof m.addEventListener === 'function') {
                         m.addEventListener('downloadprogress', (e) => {
-                            const percent = Math.round((e.loaded / e.total) * 100);
+                            const percent = (e.total && e.total > 0) ? Math.round((e.loaded / e.total) * 100) : 0;
                             chrome.runtime.sendMessage({
                                 type: 'GEMINI_NANO_DOWNLOAD_PROGRESS',
                                 payload: { streamId, loaded: e.loaded, total: e.total, percent }
@@ -2235,12 +2232,31 @@ async function startGeminiNanoStream(payload, modelConfig) {
                     }
                 };
 
-                if (typeof globalThis.LanguageModel !== 'undefined') {
-                    session = await globalThis.LanguageModel.create(sessionOptions);
-                } else if (typeof globalThis.ai?.languageModel !== 'undefined') {
-                    session = await globalThis.ai.languageModel.create(sessionOptions);
-                } else {
+                const workerPromptApi = globalThis.LanguageModel || globalThis.ai?.languageModel;
+                if (!workerPromptApi) {
                     throw new Error('Prompt API LanguageModel not found in worker');
+                }
+
+                // Attempt 1: Modern API with initialPrompts ONLY
+                try {
+                    session = await workerPromptApi.create({
+                        expectedInputs: [{ type: 'text' }],
+                        expectedOutputs: [{ type: 'text', languages: ['en'] }],
+                        initialPrompts: [{ role: 'system', content: systemPrompt }],
+                        monitor: monitorFn
+                    });
+                } catch (err1) {
+                    console.warn('[BACKGROUND_SCRIPT] Worker initialPrompts create failed, trying systemPrompt only:', err1);
+                    // Attempt 2: Legacy API with systemPrompt ONLY
+                    try {
+                        session = await workerPromptApi.create({
+                            expectedOutputs: [{ type: 'text', languages: ['en'] }],
+                            systemPrompt: systemPrompt,
+                            monitor: monitorFn
+                        });
+                    } catch (err2) {
+                        session = await workerPromptApi.create({ monitor: monitorFn });
+                    }
                 }
 
                 if (streamInfo) streamInfo.session = session;

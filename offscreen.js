@@ -46,6 +46,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return true;
     }
 
+    if (message.type === 'STOP_ALL_OFFSCREEN_NANO') {
+        for (const sId of Object.keys(offscreenNanoSessions)) {
+            try { offscreenNanoSessions[sId]?.destroy?.(); } catch (_) {}
+            delete offscreenNanoSessions[sId];
+        }
+        sendResponse({ success: true });
+        return true;
+    }
+
     return false;
 });
 
@@ -75,14 +84,15 @@ async function startOffscreenNanoStream({ streamId, prompt, systemPrompt }) {
         throw new Error('Gemini Nano unavailable in browser');
     }
 
-    const sessionOptions = {
-        initialPrompts: [{ role: 'system', content: systemPrompt }],
-        systemPrompt: systemPrompt,
-        expectedInputs: [{ type: 'text' }],
-        expectedOutputs: [{ type: 'text', languages: ['en'] }],
-        monitor(m) {
+    const promptApi = window.LanguageModel || window.ai?.languageModel;
+    if (!promptApi) {
+        throw new Error('Prompt API not found in window');
+    }
+
+    const monitorFn = (m) => {
+        if (m && typeof m.addEventListener === 'function') {
             m.addEventListener('downloadprogress', (e) => {
-                const percent = Math.round((e.loaded / e.total) * 100);
+                const percent = (e.total && e.total > 0) ? Math.round((e.loaded / e.total) * 100) : 0;
                 chrome.runtime.sendMessage({
                     type: 'GEMINI_NANO_DOWNLOAD_PROGRESS',
                     payload: { streamId, loaded: e.loaded, total: e.total, percent }
@@ -91,23 +101,27 @@ async function startOffscreenNanoStream({ streamId, prompt, systemPrompt }) {
         }
     };
 
-    let session;
+    let session = null;
+    // Attempt 1: Modern API with initialPrompts ONLY
     try {
-        if (typeof window.LanguageModel !== 'undefined') {
-            session = await window.LanguageModel.create(sessionOptions);
-        } else if (typeof window.ai?.languageModel !== 'undefined') {
-            session = await window.ai.languageModel.create(sessionOptions);
-        } else {
-            throw new Error('Prompt API not found in window');
-        }
-    } catch (e) {
-        // Fallback without initialPrompts if that was rejected
-        if (typeof window.LanguageModel !== 'undefined') {
-            session = await window.LanguageModel.create({ systemPrompt: systemPrompt });
-        } else if (typeof window.ai?.languageModel !== 'undefined') {
-            session = await window.ai.languageModel.create({ systemPrompt: systemPrompt });
-        } else {
-            throw e;
+        session = await promptApi.create({
+            expectedInputs: [{ type: 'text' }],
+            expectedOutputs: [{ type: 'text', languages: ['en'] }],
+            initialPrompts: [{ role: 'system', content: systemPrompt }],
+            monitor: monitorFn
+        });
+    } catch (err1) {
+        console.warn('[OFFSCREEN] initialPrompts create failed, trying systemPrompt only:', err1);
+        // Attempt 2: Legacy API with systemPrompt ONLY
+        try {
+            session = await promptApi.create({
+                expectedOutputs: [{ type: 'text', languages: ['en'] }],
+                systemPrompt: systemPrompt,
+                monitor: monitorFn
+            });
+        } catch (err2) {
+            console.warn('[OFFSCREEN] systemPrompt create failed, trying bare create:', err2);
+            session = await promptApi.create({ monitor: monitorFn });
         }
     }
 
