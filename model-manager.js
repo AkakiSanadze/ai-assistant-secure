@@ -5,6 +5,20 @@ let editingModelId = null;
 
 // Provider Presets Definition
 const PROVIDER_PRESETS = {
+    'gemini-nano': {
+        label: 'Gemini Nano (Chrome Built-in)',
+        endpoint: 'chrome://ai',
+        apiKeyRequired: false,
+        contextSize: 4096,
+        maxCompletionTokens: 2048,
+        promptTokenCost: 0,
+        completionTokenCost: 0,
+        thinkSupport: false,
+        visionSupport: false,
+        webSearchSupport: false,
+        webScrapingSupport: false,
+        isBuiltIn: true
+    },
     'lm-studio': {
         label: 'LM Studio - Local',
         endpoint: 'http://localhost:1235/v1/chat/completions',
@@ -88,9 +102,29 @@ const PROVIDER_PRESETS = {
     }
 };
 
-// Check if an endpoint is local (LM Studio, Ollama, localhost, etc.)
+const DEFAULT_GEMINI_NANO_MODEL = {
+    id: 'gemini-nano',
+    label: 'Gemini Nano (Chrome Built-in)',
+    modelRequestName: 'gemini-nano',
+    serverEndpoint: 'chrome://ai',
+    apiKey: 'not-needed',
+    contextSize: 4096,
+    maxCompletionTokens: 2048,
+    promptTokenCost: 0,
+    completionTokenCost: 0,
+    thinkSupport: false,
+    visionSupport: false,
+    webSearchSupport: false,
+    webScrapingSupport: false,
+    systemPrompt: 'You are a helpful on-device assistant powered by Chrome Gemini Nano.',
+    isBuiltIn: true,
+    isDefault: false
+};
+
+// Check if an endpoint is local (LM Studio, Ollama, Chrome AI, localhost, etc.)
 function isLocalEndpoint(urlStr) {
     if (!urlStr) return false;
+    if (urlStr === 'chrome://ai' || urlStr.startsWith('chrome://')) return true;
     try {
         const parsed = new URL(urlStr);
         const host = parsed.hostname.toLowerCase();
@@ -234,6 +268,16 @@ async function loadModels() {
         // Remove duplicate models to ensure data integrity
         modelsList = removeDuplicateModels(modelsList);
 
+        // Ensure Gemini Nano built-in model is always included
+        const nanoIndex = modelsList.findIndex(m => m.id === 'gemini-nano' || m.serverEndpoint === 'chrome://ai');
+        if (nanoIndex === -1) {
+            modelsList.push({ ...DEFAULT_GEMINI_NANO_MODEL });
+        } else {
+            modelsList[nanoIndex].isBuiltIn = true;
+            if (!modelsList[nanoIndex].serverEndpoint) modelsList[nanoIndex].serverEndpoint = 'chrome://ai';
+            if (!modelsList[nanoIndex].modelRequestName) modelsList[nanoIndex].modelRequestName = 'gemini-nano';
+        }
+
         // Save the cleaned list back to storage
         await chrome.storage.local.set({ models: modelsList });
 
@@ -262,6 +306,13 @@ async function loadModels() {
             if (model.isDefault) {
                 labelSpan.textContent += ' (Default)';
             }
+            if (model.isBuiltIn || model.id === 'gemini-nano' || model.serverEndpoint === 'chrome://ai') {
+                const badge = document.createElement('span');
+                badge.className = 'model-builtin-badge';
+                badge.style.cssText = 'background: rgba(16, 185, 129, 0.15); color: #10b981; font-size: 11px; padding: 2px 7px; border-radius: 4px; margin-left: 8px; font-weight: 600; vertical-align: middle;';
+                badge.textContent = 'Chrome On-Device';
+                labelSpan.appendChild(badge);
+            }
 
             const actionsDiv = document.createElement('div');
             actionsDiv.classList.add('model-item-actions');
@@ -274,12 +325,26 @@ async function loadModels() {
             const duplicateBtn = document.createElement('button');
             duplicateBtn.textContent = 'Duplicate';
             duplicateBtn.classList.add('duplicate-model-btn');
-            duplicateBtn.addEventListener('click', () => handleDuplicateModel(model.id));
+            if (model.isBuiltIn || model.id === 'gemini-nano' || model.serverEndpoint === 'chrome://ai') {
+                duplicateBtn.disabled = true;
+                duplicateBtn.title = 'Built-in model cannot be duplicated';
+                duplicateBtn.style.opacity = '0.5';
+                duplicateBtn.style.cursor = 'not-allowed';
+            } else {
+                duplicateBtn.addEventListener('click', () => handleDuplicateModel(model.id));
+            }
 
             const deleteBtn = document.createElement('button');
             deleteBtn.textContent = 'Delete';
             deleteBtn.classList.add('delete-model-btn');
-            deleteBtn.addEventListener('click', () => handleDeleteModel(model.id));
+            if (model.isBuiltIn || model.id === 'gemini-nano' || model.serverEndpoint === 'chrome://ai') {
+                deleteBtn.disabled = true;
+                deleteBtn.title = 'Built-in browser model cannot be deleted';
+                deleteBtn.style.opacity = '0.5';
+                deleteBtn.style.cursor = 'not-allowed';
+            } else {
+                deleteBtn.addEventListener('click', () => handleDeleteModel(model.id));
+            }
 
             actionsDiv.appendChild(editBtn);
             actionsDiv.appendChild(duplicateBtn);
@@ -357,6 +422,17 @@ async function handleEditModel(model) {
         modelForm.elements['isDefault'].checked = !!model.isDefault;
 
         updateApiKeyRequirements(model.serverEndpoint);
+
+        const isBuiltIn = !!(model.isBuiltIn || model.id === 'gemini-nano' || model.serverEndpoint === 'chrome://ai');
+        modelForm.elements['serverEndpoint'].disabled = isBuiltIn;
+        modelForm.elements['apiKey'].disabled = isBuiltIn;
+        modelForm.elements['modelRequestName'].disabled = isBuiltIn;
+        if (isBuiltIn) {
+            modelForm.elements['serverEndpoint'].value = 'chrome://ai';
+            modelForm.elements['modelRequestName'].value = 'gemini-nano';
+            modelForm.elements['apiKey'].value = '';
+            modelForm.elements['apiKey'].placeholder = 'Not needed (Chrome On-Device AI)';
+        }
     } catch (error) {
         console.error('Error in handleEditModel:', error);
         alert('An error occurred while trying to edit the model. Please check the console for details.');
@@ -454,7 +530,7 @@ function validateModelInput(label, modelRequestName, serverEndpoint, apiKey, sys
     // Server endpoint validation
     if (!serverEndpoint || serverEndpoint.trim().length === 0) {
         errors.push('Server endpoint is required.');
-    } else {
+    } else if (serverEndpoint !== 'chrome://ai') {
         try {
             new URL(serverEndpoint);
         } catch {
@@ -585,15 +661,16 @@ async function handleModelFormSubmission(event) {
             finalEncryptedKey = originalModel.apiKey;
         }
 
+        const isBuiltInModel = !!(originalModel.isBuiltIn || modelId === 'gemini-nano' || serverEndpoint === 'chrome://ai');
         const updatedModel = {
             id: modelId,
             label: label,
-            modelRequestName: modelRequestName,
-            serverEndpoint: serverEndpoint,
+            modelRequestName: isBuiltInModel ? 'gemini-nano' : modelRequestName,
+            serverEndpoint: isBuiltInModel ? 'chrome://ai' : serverEndpoint,
             contextSize: contextSize,
             maxCompletionTokens: maxCompletionTokens,
-            promptTokenCost: promptTokenCost,
-            completionTokenCost: completionTokenCost,
+            promptTokenCost: isBuiltInModel ? 0 : promptTokenCost,
+            completionTokenCost: isBuiltInModel ? 0 : completionTokenCost,
             temperature: temperature,
             topP: topP,
             topK: topK,
@@ -605,7 +682,8 @@ async function handleModelFormSubmission(event) {
             webScrapingSupport: formData.get('webScrapingSupport') === 'on',
             webSearchPrice: formData.get('webSearchPrice') !== null && formData.get('webSearchPrice') !== '' ? parseFloat(formData.get('webSearchPrice')) : 10,
             webScrapingPrice: formData.get('webScrapingPrice') !== null && formData.get('webScrapingPrice') !== '' ? parseFloat(formData.get('webScrapingPrice')) : 10,
-            isDefault: formData.get('isDefault') === 'on'
+            isDefault: formData.get('isDefault') === 'on',
+            isBuiltIn: isBuiltInModel
         };
 
         if (updatedModel.isDefault) {
@@ -682,7 +760,9 @@ async function handleModelFormSubmission(event) {
 function autoResizeTextarea(textarea) {
     if (!textarea) return;
     textarea.style.height = 'auto';
-    textarea.style.height = textarea.scrollHeight + 'px';
+    const style = window.getComputedStyle(textarea);
+    const borderTotal = style.boxSizing === 'border-box' ? ((parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0)) : 0;
+    textarea.style.height = (textarea.scrollHeight + borderTotal) + 'px';
 }
 
 // Initialize modern interactions for the model form
@@ -728,6 +808,24 @@ function setupModelFormInteractions() {
                 modelForm.elements['webScrapingSupport'].checked = preset.webScrapingSupport;
             } else if (isLocalEndpoint(preset.endpoint || '')) {
                 modelForm.elements['webScrapingSupport'].checked = false;
+            }
+
+            if (providerKey === 'gemini-nano') {
+                modelForm.elements['modelRequestName'].value = 'gemini-nano';
+                modelForm.elements['serverEndpoint'].value = 'chrome://ai';
+                modelForm.elements['serverEndpoint'].disabled = true;
+                modelForm.elements['apiKey'].disabled = true;
+                modelForm.elements['apiKey'].value = '';
+                modelForm.elements['apiKey'].placeholder = 'Not needed (Chrome Built-in)';
+                modelForm.elements['modelRequestName'].disabled = true;
+                if (!modelForm.elements['systemPrompt'].value) {
+                    modelForm.elements['systemPrompt'].value = 'You are a helpful on-device assistant powered by Chrome Gemini Nano.';
+                    autoResizeTextarea(document.getElementById('system-prompt'));
+                }
+            } else {
+                modelForm.elements['serverEndpoint'].disabled = false;
+                modelForm.elements['apiKey'].disabled = false;
+                modelForm.elements['modelRequestName'].disabled = false;
             }
 
             updateApiKeyRequirements(modelForm.elements['serverEndpoint'].value);

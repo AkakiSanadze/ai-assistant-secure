@@ -26,6 +26,8 @@ document.addEventListener('DOMContentLoaded', () => {
             micBtn: 'mic-btn',
             webScrapingToggle: 'web-scraping-toggle',
             councilModeToggle: 'council-mode-toggle',
+            agentModeToggle: 'agent-mode-toggle',
+            exportChatBtn: 'export-chat-btn',
             councilConfig: 'council-config',
             councilConfigHeader: 'council-config-header',
             councilMembers: 'council-members-list', // Corrected key

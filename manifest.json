@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AI Assistant",
-  "version": "2.5.2",
+  "version": "2.7.3",
   "description": "Connect to OpenAI-compatible AI models directly in your browser.",
   "permissions": [
     "storage",
@@ -81,7 +81,8 @@
         "styles/debate.css",
         "styles/sota-ui.css",
         "src/ui/command-palette.js",
-        "src/ui/markdown-renderer.js"
+        "src/ui/markdown-renderer.js",
+        "src/ui/slash-menu.js"
       ],
       "matches": [
         "chrome-extension://*/*"

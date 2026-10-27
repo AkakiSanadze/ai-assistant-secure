@@ -12,7 +12,36 @@ This extension is designed to be your ultimate AI productivity tool. Instead of 
 You are not locked into a single AI provider! You can add whichever AI model you prefer (ChatGPT, Claude, Qwen, DeepSeek, etc.) by using custom API endpoints like OpenRouter or Venice AI. 
 *   **How to use:** Open the extension's `Options` page, go to the Models section, and add your preferred models and their API keys. You can easily switch between them during your chat.
 
-### 2. 🗣️ AI Debate & Council Mode
+### 2. ⚡ Autonomous ReAct Browser Agent (SOTA)
+Activate the Autonomous Browser Agent mode via the robot toggle in the header, Cmd+K, or `/agent <task>`.
+*   The AI can autonomously reason and use browser tools:
+    *   `read_active_tab()`: inspects active webpage DOM, clean text, and user selection.
+    *   `search_web(query)`: performs live internet queries.
+    *   `list_open_tabs()` / `read_tab_by_id()`: navigates and reads across browser tabs.
+    *   `calculate(expression)`: precise mathematical evaluations.
+*   Displays real-time interactive Thought -> Action -> Observation step cards in the UI!
+
+### 3. 🌐 Universal Live Web Search Grounding (RAG) & Citations
+Toggle Web Search ON for ANY model (including local Ollama, LM Studio, OpenAI, Anthropic, Groq).
+*   Automatically fetches real-time web context via DuckDuckGo and grounds the AI's answer with clickable, interactive citation cards (Domain, Title, Source Link) directly below the response.
+
+### 4. ⌨️ Interactive Slash Menu (`/` Commands)
+Type `/` in the prompt area to open a sleek floating menu (Raycast/Notion style):
+*   `/agent` - run task with the Autonomous Browser Agent
+*   `/search` - live web search & synthesis
+*   `/summarize` - analyze active webpage or text
+*   `/explain` - simple, intuitive explanations
+*   `/fix` - grammar, spelling, phrasing refinement
+*   `/translate` - high-accuracy translation
+*   `/code` - clean, commented code generation
+*   `/export` - download current chat to Markdown
+*   `/clear` - reset conversation
+
+### 5. 🎨 Zero-Dependency Syntax Highlighting & KaTeX Math
+*   Code blocks render with syntax color coding (JS/TS, Python, HTML/CSS, JSON, SQL, Bash), language badges, and one-click copy buttons.
+*   Mathematical formulas render cleanly in inline `$math$` and block `$$math$$` notation.
+
+### 6. 🗣️ AI Debate & Council Mode
 Ever wondered what would happen if two or more AIs talked to each other? Now you can find out!
 *   **Debate Mode:** Set up an AI Host and two AI debaters. Give them a topic, and watch them argue from different perspectives.
 *   **Council Mode:** Create a group of AI experts (e.g., a Lawyer, a Doctor, and a Programmer) with a Chairman who guides the discussion. They will collaborate to give you the best possible answer!

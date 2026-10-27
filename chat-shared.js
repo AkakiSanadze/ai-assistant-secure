@@ -56,6 +56,39 @@ function sanitizeHtml(html) {
     return DOMPurify.sanitize(html, config);
 }
 
+// Zero-dependency Syntax Highlighter for Code Blocks
+function highlightCode(code, lang = '') {
+    if (!code) return '';
+    let escaped = escapeHtml(code);
+
+    const comments = [];
+    escaped = escaped.replace(/(\/\/[^\n]*|\/\*[\s\S]*?\*\/|(?<!\w)#[^\n]*|--[^\n]*)/g, (m) => {
+        const ph = `__COMMENT_${comments.length}__`;
+        comments.push(`<span class="token-comment">${m}</span>`);
+        return ph;
+    });
+
+    const strings = [];
+    escaped = escaped.replace(/(&quot;[\s\S]*?&quot;|&#039;[\s\S]*?&#039;|`[\s\S]*?`)/g, (m) => {
+        const ph = `__STRING_${strings.length}__`;
+        strings.push(`<span class="token-string">${m}</span>`);
+        return ph;
+    });
+
+    escaped = escaped.replace(/\b(\d+(?:\.\d+)?(?:e[+-]?\d+)?|0x[0-9a-fA-F]+)\b/g, '<span class="token-number">$1</span>');
+
+    const keywordsRegex = /\b(abstract|as|async|await|boolean|break|byte|case|catch|class|const|continue|debugger|default|delete|do|else|enum|export|extends|false|final|finally|for|from|function|get|goto|if|implements|import|in|instanceof|interface|let|new|null|of|package|private|protected|public|return|set|static|super|switch|symbol|this|throw|true|try|typeof|undefined|var|void|while|with|yield|def|elif|lambda|pass|raise|None|True|False|self|select|from|where|insert|into|update|delete|group|by|order|limit|join|left|right|inner|outer|union|table|drop|create|alter|echo|exit|fn|pub|mut|struct|impl|trait|match)\b/g;
+    escaped = escaped.replace(keywordsRegex, '<span class="token-keyword">$1</span>');
+
+    escaped = escaped.replace(/\b(true|false|null|undefined|None|True|False)\b/g, '<span class="token-boolean">$1</span>');
+    escaped = escaped.replace(/\b([a-zA-Z_$][a-zA-Z0-9_$]*)(?=\s*\()/g, '<span class="token-function">$1</span>');
+
+    escaped = escaped.replace(/__STRING_(\d+)__/g, (_, idx) => strings[Number(idx)]);
+    escaped = escaped.replace(/__COMMENT_(\d+)__/g, (_, idx) => comments[Number(idx)]);
+
+    return escaped;
+}
+
 // SOTA GFM Markdown Renderer
 function markdownToHtml(md, isFinal = true) {
     if (!md) return '';
@@ -73,6 +106,14 @@ function markdownToHtml(md, isFinal = true) {
         return placeholder;
     });
 
+    // 1b. Extract and preserve block math ($$...$$)
+    const blockMaths = [];
+    text = text.replace(/\$\$([\s\S]+?)\$\$/g, (match, math) => {
+        const placeholder = `__BLOCK_MATH_${blockMaths.length}__`;
+        blockMaths.push(escapeHtml(math.trim()));
+        return placeholder;
+    });
+
     // 2. Extract and preserve inline code (`code`)
     const inlineCodes = [];
     text = text.replace(/`([^`\n]+)`/g, (match, code) => {
@@ -83,6 +124,12 @@ function markdownToHtml(md, isFinal = true) {
 
     // 3. Escape general HTML in the remaining text
     text = escapeHtml(text);
+
+    // 3b. Inline Math: $formula$ (excluding price amounts like $10 or $29.99)
+    text = text.replace(/(?<!\$)\$(?!\$)(.+?)(?<!\$)\$(?!\$)/g, (m, math) => {
+        if (/^\d+(?:\.\d{2})?$/.test(math.trim())) return m;
+        return `<span class="katex-inline-math">${math.trim()}</span>`;
+    });
 
     // 4. Headers (# H1, ## H2, etc.)
     text = text.replace(/^###### (.*$)/gim, '<h6 class="md-h6">$1</h6>');
@@ -157,10 +204,15 @@ function markdownToHtml(md, isFinal = true) {
         return `<code class="md-inline-code">${inlineCodes[Number(idx)]}</code>`;
     });
 
-    // 13. Restore code blocks with Header Bar & Copy Button
+    // 12b. Restore block math
+    text = text.replace(/__BLOCK_MATH_(\d+)__/g, (m, idx) => {
+        return `<div class="katex-block-math"><span class="math-tex">${blockMaths[Number(idx)]}</span></div>`;
+    });
+
+    // 13. Restore code blocks with Header Bar, Syntax Highlighting & Copy Button
     text = text.replace(/__CODE_BLOCK_(\d+)__/g, (m, idx) => {
         const item = codeBlocks[Number(idx)];
-        const escapedCode = escapeHtml(item.code);
+        const highlightedCode = highlightCode(item.code, item.lang);
         const langDisplay = item.lang ? item.lang.toUpperCase() : 'CODE';
 
         return `
@@ -175,7 +227,7 @@ function markdownToHtml(md, isFinal = true) {
             <span class="copy-text">Copy</span>
         </button>
     </div>
-    <pre class="code-block-pre"><code class="language-${item.lang}">${escapedCode}</code></pre>
+    <pre class="code-block-pre"><code class="language-${item.lang}">${highlightedCode}</code></pre>
 </div>`;
     });
 
@@ -229,6 +281,8 @@ class ChatController {
         this.isRecording = false;
         this.isCouncilMode = false; // Track Council Mode state
         this.isDebateMode = false; // Track Debate Mode state
+        this.isAgentMode = false; // Track Autonomous Agent Mode state
+        this.activeAgentStepHandler = null; // Handler for live agent tool events
         this.autoReadTts = false; // Track Auto-read TTS state
 
         // Throttled rendering for streaming messages
@@ -256,6 +310,21 @@ class ChatController {
         this.initSpeechRecognition();
         this.checkAuthStatus(); // Check if master password is set
         this.loadSettings(); // Load general settings
+
+        // Listen for live Agent Step updates and Gemini Nano progress
+        chrome.runtime.onMessage.addListener((message) => {
+            if (message.type === 'AGENT_STEP_EVENT' && this.activeAgentStepHandler) {
+                this.activeAgentStepHandler(message.payload);
+            }
+            if (message.type === 'GEMINI_NANO_DOWNLOAD_PROGRESS') {
+                this.handleGeminiNanoDownloadProgress(message.payload);
+            }
+        });
+
+        // Initialize Floating Slash Commands Menu
+        import('./src/ui/slash-menu.js').then(({ SlashMenu }) => {
+            this.slashMenu = new SlashMenu(this);
+        }).catch(err => console.warn('SlashMenu load failed:', err));
     }
 
     async loadSettings() {
@@ -489,6 +558,11 @@ class ChatController {
                 this.handleSendMessage();
             }
         });
+        window.addEventListener('resize', () => {
+            if (this.elements.userInput) {
+                this.autoResizeTextarea(this.elements.userInput);
+            }
+        });
         this.elements.clearChatBtn.addEventListener('click', () => this.clearChat());
         this.elements.modelSelector.addEventListener('change', (e) => this.handleModelChange(e.target.value));
         this.elements.chatArea.addEventListener('scroll', () => this.handleScroll());
@@ -566,14 +640,7 @@ class ChatController {
         // Council Mode Listeners
         if (this.elements.councilModeToggle) {
             this.elements.councilModeToggle.addEventListener('change', (e) => {
-                this.isCouncilMode = e.target.checked;
-                // Disable Debate Mode if Council Mode is enabled
-                if (this.isCouncilMode && this.elements.debateModeToggle && this.elements.debateModeToggle.checked) {
-                    this.elements.debateModeToggle.checked = false;
-                    this.isDebateMode = false;
-                    this.toggleDebateConfig(false);
-                }
-                this.toggleCouncilConfig(this.isCouncilMode);
+                this.setMode(e.target.checked ? 'council' : 'chat');
             });
         }
 
@@ -606,14 +673,7 @@ class ChatController {
         // Debate Mode Listeners
         if (this.elements.debateModeToggle) {
             this.elements.debateModeToggle.addEventListener('change', (e) => {
-                this.isDebateMode = e.target.checked;
-                // Disable Council Mode if Debate Mode is enabled
-                if (this.isDebateMode && this.elements.councilModeToggle && this.elements.councilModeToggle.checked) {
-                    this.elements.councilModeToggle.checked = false;
-                    this.isCouncilMode = false;
-                    this.toggleCouncilConfig(false);
-                }
-                this.toggleDebateConfig(this.isDebateMode);
+                this.setMode(e.target.checked ? 'debate' : 'chat');
             });
         }
 
@@ -651,6 +711,24 @@ class ChatController {
                 console.error('Failed to copy code:', err);
             }
         });
+
+        // Wire Agent Mode toggle
+        if (this.elements.agentModeToggle) {
+            this.elements.agentModeToggle.addEventListener('change', (e) => {
+                if (e.target.checked) {
+                    this.setMode('agent');
+                } else {
+                    this.setMode('chat');
+                }
+            });
+        }
+
+        // Wire Export Chat button
+        if (this.elements.exportChatBtn) {
+            this.elements.exportChatBtn.addEventListener('click', () => {
+                this.exportChatAsMarkdown();
+            });
+        }
 
         // Wire Read Tab button
         if (this.elements.readTabBtn) {
@@ -705,6 +783,69 @@ class ChatController {
         }
     }
 
+    setMode(mode) {
+        this.isCouncilMode = (mode === 'council');
+        this.isDebateMode = (mode === 'debate');
+        this.isAgentMode = (mode === 'agent');
+
+        if (this.elements.councilModeToggle) this.elements.councilModeToggle.checked = this.isCouncilMode;
+        if (this.elements.debateModeToggle) this.elements.debateModeToggle.checked = this.isDebateMode;
+        if (this.elements.agentModeToggle) this.elements.agentModeToggle.checked = this.isAgentMode;
+
+        if (typeof this.toggleCouncilConfig === 'function') this.toggleCouncilConfig(this.isCouncilMode);
+        if (typeof this.toggleDebateConfig === 'function') this.toggleDebateConfig(this.isDebateMode);
+
+        if (this.elements.userInput) {
+            if (this.isAgentMode) {
+                this.elements.userInput.placeholder = '🤖 Agent Mode: Ask me to research or solve goals... (type /)';
+            } else if (this.isCouncilMode) {
+                this.elements.userInput.placeholder = '🏛️ Council Mode: Ask the expert council... (type /)';
+            } else if (this.isDebateMode) {
+                this.elements.userInput.placeholder = '🗣️ Debate Mode: Enter topic or prompt... (type /)';
+            } else {
+                this.elements.userInput.placeholder = 'Ask anything or type / for commands...';
+            }
+        }
+    }
+
+    exportChatAsMarkdown() {
+        if (!this.conversationHistory || this.conversationHistory.length === 0) {
+            this.displayMessage('No messages to export.', 'system');
+            return;
+        }
+
+        const selectedModel = (this.models && this.models.find(m => m.id === this.selectedModelId))?.label || 'AI Assistant';
+        let md = `# AI Assistant Conversation Export\n\n`;
+        md += `- **Date:** ${new Date().toLocaleString()}\n`;
+        md += `- **Model:** ${selectedModel}\n\n`;
+        md += `---\n\n`;
+
+        this.conversationHistory.forEach((msg) => {
+            const role = msg.role === 'user' ? '👤 User' : '🤖 Assistant';
+            md += `### ${role}\n\n${msg.content}\n\n`;
+            if (msg.webSources && msg.webSources.length > 0) {
+                md += `**Sources:**\n`;
+                msg.webSources.forEach((s, sIdx) => {
+                    md += `- [${sIdx + 1}] [${s.title}](${s.url})\n`;
+                });
+                md += `\n`;
+            }
+            md += `---\n\n`;
+        });
+
+        const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `ai-chat-${new Date().toISOString().slice(0, 10)}.md`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+
+        this.displayMessage('Chat successfully exported to Markdown (.md)!', 'system');
+    }
+
     displayRetryNotice(payload) {
         const lastMessage = this.elements.chatArea.querySelector('.message:last-child.assistant-message.loading');
         if (!lastMessage) return;
@@ -723,6 +864,33 @@ class ChatController {
     async loadModels() {
         const data = await chrome.storage.local.get(['models', 'selectedModelId']);
         this.models = data.models || [];
+
+        // Ensure Gemini Nano built-in model is always present in list
+        const nanoIndex = this.models.findIndex(m => m.id === 'gemini-nano' || m.serverEndpoint === 'chrome://ai');
+        if (nanoIndex === -1) {
+            const nanoModel = {
+                id: 'gemini-nano',
+                label: 'Gemini Nano (Chrome Built-in)',
+                modelRequestName: 'gemini-nano',
+                serverEndpoint: 'chrome://ai',
+                apiKey: 'not-needed',
+                contextSize: 4096,
+                maxCompletionTokens: 2048,
+                promptTokenCost: 0,
+                completionTokenCost: 0,
+                thinkSupport: false,
+                visionSupport: false,
+                webSearchSupport: false,
+                webScrapingSupport: false,
+                systemPrompt: 'You are a helpful on-device assistant powered by Chrome Gemini Nano.',
+                isBuiltIn: true,
+                isDefault: false
+            };
+            this.models.push(nanoModel);
+            chrome.storage.local.set({ models: this.models }).catch(() => {});
+        } else {
+            this.models[nanoIndex].isBuiltIn = true;
+        }
         
         // Validate that selectedModelId actually exists in loaded models
         const storedModelExists = this.models.some(m => m.id === data.selectedModelId);
@@ -1169,6 +1337,154 @@ class ChatController {
         this.elements.userInput.focus();
     }
 
+    displayWebSources(sources, messageDiv) {
+        if (!sources || !Array.isArray(sources) || sources.length === 0) return;
+        if (messageDiv.querySelector('.web-sources-container')) return;
+
+        const container = document.createElement('div');
+        container.className = 'web-sources-container';
+        container.innerHTML = `
+            <div class="web-sources-header">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="2" y1="12" x2="22" y2="12"></line>
+                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                </svg>
+                <span>Sources & Citations (${sources.length})</span>
+            </div>
+            <div class="web-sources-list">
+                ${sources.map((s, idx) => `
+                    <a href="${s.url}" target="_blank" rel="noopener noreferrer" class="source-card" title="${escapeHtml(s.title || '')}\n${escapeHtml(s.snippet || '')}">
+                        <span class="source-num">${idx + 1}</span>
+                        <span class="source-domain">${escapeHtml(s.domain || 'web')}</span>
+                        <span class="source-title">${escapeHtml(s.title || 'Source')}</span>
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                            <polyline points="15 3 21 3 21 9"></polyline>
+                            <line x1="10" y1="14" x2="21" y2="3"></line>
+                        </svg>
+                    </a>
+                `).join('')}
+            </div>
+        `;
+        messageDiv.appendChild(container);
+    }
+
+    async handleAgentSession(userPrompt, assistantMessageDiv) {
+        assistantMessageDiv.classList.remove('loading');
+        const processWrapper = document.createElement('details');
+        processWrapper.className = 'agent-process-details';
+        processWrapper.open = true;
+
+        const summary = document.createElement('summary');
+        summary.innerHTML = `
+            <span class="thinking-pulse-dot"></span>
+            <span class="agent-status-label">Autonomous Agent Running...</span>
+        `;
+        processWrapper.appendChild(summary);
+
+        const stepsList = document.createElement('div');
+        stepsList.className = 'agent-steps-list';
+        processWrapper.appendChild(stepsList);
+
+        const finalAnswerContainer = document.createElement('div');
+        finalAnswerContainer.className = 'agent-final-content message-content';
+
+        assistantMessageDiv.innerHTML = '';
+        assistantMessageDiv.appendChild(processWrapper);
+        assistantMessageDiv.appendChild(finalAnswerContainer);
+
+        const agentSteps = [];
+        this.activeAgentStepHandler = (event) => {
+            if (!event) return;
+            const statusLabel = summary.querySelector('.agent-status-label');
+
+            if (event.type === 'thinking') {
+                if (statusLabel) statusLabel.textContent = `Agent Step ${event.stepIndex}/${event.maxSteps}: Reasoning...`;
+            } else if (event.type === 'thought') {
+                const thoughtItem = document.createElement('div');
+                thoughtItem.className = 'agent-step-item';
+                thoughtItem.innerHTML = `
+                    <div class="agent-step-title">💭 Thought (Step ${event.stepIndex})</div>
+                    <div class="agent-step-thought">${escapeHtml(event.thought)}</div>
+                `;
+                stepsList.appendChild(thoughtItem);
+                agentSteps.push(event);
+            } else if (event.type === 'action') {
+                if (statusLabel) statusLabel.textContent = `Calling tool: ${event.tool}...`;
+                const actionItem = document.createElement('div');
+                actionItem.className = 'agent-step-item';
+                actionItem.innerHTML = `
+                    <div class="agent-step-title">🛠️ Tool Call: <code>${escapeHtml(event.tool)}</code></div>
+                    <div class="agent-step-output">${escapeHtml(JSON.stringify(event.args, null, 2))}</div>
+                `;
+                stepsList.appendChild(actionItem);
+                agentSteps.push(event);
+            } else if (event.type === 'observation') {
+                const obsItem = document.createElement('div');
+                obsItem.className = 'agent-step-item';
+                let obsDisplay = event.output || '';
+                if (obsDisplay.length > 500) obsDisplay = obsDisplay.slice(0, 500) + '... [truncated]';
+                obsItem.innerHTML = `
+                    <div class="agent-step-title">✓ Observation (<code>${escapeHtml(event.tool)}</code>)</div>
+                    <div class="agent-step-output">${escapeHtml(obsDisplay)}</div>
+                `;
+                stepsList.appendChild(obsItem);
+                agentSteps.push(event);
+            } else if (event.type === 'synthesizing') {
+                if (statusLabel) statusLabel.textContent = 'Synthesizing final answer...';
+            }
+
+            if (this.autoScroll) {
+                this.elements.chatArea.scrollTop = this.elements.chatArea.scrollHeight;
+            }
+        };
+
+        try {
+            const payload = {
+                modelId: this.selectedModelId,
+                userPrompt: userPrompt.replace(/^\/agent\s*/i, '').trim(),
+                conversationHistory: this.conversationHistory.map(m => ({ role: m.role, content: m.content }))
+            };
+
+            const response = await chrome.runtime.sendMessage({
+                type: 'AGENT_RUN_TASK',
+                payload
+            });
+
+            this.activeAgentStepHandler = null;
+
+            if (response && response.success) {
+                const statusLabel = summary.querySelector('.agent-status-label');
+                const pulseDot = summary.querySelector('.thinking-pulse-dot');
+                if (pulseDot) { pulseDot.style.animation = 'none'; pulseDot.style.opacity = '0.7'; }
+                if (statusLabel) statusLabel.textContent = `✓ Agent Completed (${(response.steps || []).length} steps)`;
+                processWrapper.open = false;
+
+                finalAnswerContainer.innerHTML = markdownToHtml(response.finalAnswer, true);
+
+                const assistantMsg = {
+                    role: 'assistant',
+                    content: response.finalAnswer,
+                    meta: { isAgent: true, steps: response.steps }
+                };
+                this.conversationHistory.push(assistantMsg);
+                await this.saveChat();
+            } else {
+                throw new Error(response?.error || 'Agent failed to complete task');
+            }
+        } catch (err) {
+            this.activeAgentStepHandler = null;
+            finalAnswerContainer.innerHTML = `<div class="error">Agent Error: ${escapeHtml(err.message)}</div>`;
+        } finally {
+            this.isGenerating = false;
+            this.toggleStopButton(false);
+            if (this.autoScroll) {
+                this.elements.chatArea.scrollTop = this.elements.chatArea.scrollHeight;
+            }
+        }
+    }
+
     async handleSendMessage() {
         const messageText = this.elements.userInput.value.trim();
         if (!messageText || !this.selectedModelId || this.isGenerating) return;
@@ -1228,6 +1544,24 @@ class ChatController {
         // Stop recording if active
         if (this.isRecording) {
             this.toggleRecording();
+        }
+
+        // Autonomous Agent Mode Interception
+        if (this.isAgentMode || messageText.startsWith('/agent')) {
+            this.isGenerating = true;
+            this.stopGeneration = false;
+            this.toggleStopButton(true);
+
+            this.displayMessage(messageText, 'user');
+            this.elements.userInput.value = '';
+            this.autoResizeTextarea(this.elements.userInput);
+            this.elements.userInput.focus();
+
+            const assistantMessageDiv = this.displayMessage('', 'assistant', true);
+            assistantMessageDiv.classList.add('loading');
+
+            await this.handleAgentSession(messageText, assistantMessageDiv);
+            return;
         }
 
         this.isGenerating = true;
@@ -1370,6 +1704,13 @@ class ChatController {
             // Save chat before getting response to get a stable ID
             await this.saveChat();
 
+            // Direct Window Execution for Chrome Gemini Nano (Prompt API)
+            const promptApi = window.LanguageModel || window.ai?.languageModel;
+            if (this.isGeminiNanoModel(payload.modelId) && promptApi) {
+                await this.handleGeminiNanoDirectStream(payload, assistantMessageDiv);
+                return;
+            }
+
             let streamResponse = await chrome.runtime.sendMessage({ type: 'START_STREAMING', payload });
 
             if (streamResponse.promptTokens && this.isPromptProcessing) {
@@ -1417,7 +1758,7 @@ class ChatController {
                 this.handleApiResponse(streamResponse, assistantMessageDiv);
             }
         } catch (error) {
-            this.displayMessage(`Error: ${error.message}`, 'system');
+            this.handleChatError(error, payload, assistantMessageDiv);
         } finally {
             this.isGenerating = false;
             this.toggleStopButton(false);
@@ -1425,11 +1766,359 @@ class ChatController {
         }
     }
 
+    handleGeminiNanoDownloadProgress(payload) {
+        const percent = payload.percent || (payload.total ? Math.round((payload.loaded / payload.total) * 100) : 0);
+        const lastMsg = this.elements.chatArea.querySelector('.message.assistant-message:last-child, .message:last-child');
+        if (lastMsg) {
+            let progressIndicator = lastMsg.querySelector('.nano-download-indicator');
+            if (!progressIndicator) {
+                progressIndicator = document.createElement('div');
+                progressIndicator.className = 'nano-download-indicator';
+                progressIndicator.style.cssText = 'margin: 6px 0; padding: 8px 12px; border-radius: 8px; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3); font-size: 13px; color: var(--text-color, #1e293b); display: flex; align-items: center; gap: 8px;';
+                lastMsg.prepend(progressIndicator);
+            }
+            progressIndicator.innerHTML = `
+                <span class="spinner" style="width: 14px; height: 14px; border: 2px solid #3b82f6; border-top-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; display: inline-block;"></span>
+                <span>Gemini Nano მოდელის ჩამოტვირთვა: <strong>${percent}%</strong>...</span>
+            `;
+            if (this.autoScroll) {
+                this.elements.chatArea.scrollTop = this.elements.chatArea.scrollHeight;
+            }
+        }
+    }
+
+    async handleGeminiNanoDirectStream(payload, assistantMessageDiv) {
+        const model = this.models?.find(m => m.id === payload.modelId) || { label: 'Gemini Nano', id: 'gemini-nano' };
+        const promptApi = window.LanguageModel || window.ai?.languageModel;
+
+        if (!promptApi) {
+            throw new Error('Prompt API მიუწვდომელია window ობიექტში.');
+        }
+
+        try {
+            // 1. Check availability
+            let availability = 'readily';
+            if (typeof promptApi.availability === 'function') {
+                try { availability = await promptApi.availability(); } catch (_) {}
+            } else if (typeof promptApi.capabilities === 'function') {
+                try {
+                    const caps = await promptApi.capabilities();
+                    availability = caps.available;
+                } catch (_) {}
+            }
+
+            if (availability === 'no' || availability === 'unavailable') {
+                throw new Error(
+                    'Gemini Nano (Prompt API) მიუწვდომელია თქვენს ბრაუზერში.\n\n' +
+                    'გასააქტიურებლად:\n' +
+                    '1. chrome://flags/#prompt-api-for-gemini-nano -> Enabled\n' +
+                    '2. chrome://flags/#optimization-guide-on-device-model -> Enabled BypassPerfRequirement\n' +
+                    '3. გადატვირთეთ Chrome (Relaunch) და chrome://components-ში შეამოწმეთ Optimization Guide On Device Model.'
+                );
+            }
+
+            // 2. Fetch page context / YouTube transcript if needed (with 8s timeout safeguard)
+            let pageContextText = '';
+            if (payload.shouldAnalyzePageContent && payload.tabId && payload.tabUrl) {
+                this.updateNanoStatus(assistantMessageDiv, '📄 იტვირთება გვერდის კონტექსტი / YouTube ტრანსკრიპტი...');
+                try {
+                    const analysisPromise = chrome.runtime.sendMessage({
+                        type: 'ANALYZE_PAGE_CONTENT',
+                        payload: { tabId: payload.tabId, tabUrl: payload.tabUrl }
+                    });
+                    const timeoutPromise = new Promise(resolve => setTimeout(() => resolve({ success: false, timeout: true }), 8000));
+                    const analysisResult = await Promise.race([analysisPromise, timeoutPromise]);
+
+                    if (analysisResult && analysisResult.success && analysisResult.content) {
+                        pageContextText = analysisResult.content.substring(0, 5000);
+                        this.updateNanoStatus(assistantMessageDiv, `✅ ტრანსკრიპტი მიღებულია (${pageContextText.length} სიმბოლო)...`);
+                    } else if (analysisResult && analysisResult.timeout) {
+                        console.warn('[GEMINI_NANO] Context extraction timed out, proceeding without page context.');
+                        this.updateNanoStatus(assistantMessageDiv, '⚠️ ტრანსკრიპტის ამოღება დაყოვნდა, გრძელდება პირდაპირ...');
+                    }
+                } catch (err) {
+                    console.warn('[GEMINI_NANO] Context extraction error:', err);
+                }
+            }
+
+            // 3. Sliding window prompt construction (Nano max context ~4,096 tokens, safe prompt limit ~3,000 tokens)
+            const systemPrompt = model.systemPrompt || 'You are a helpful, precise on-device assistant powered by Chrome Gemini Nano. Please format your response in clean Markdown.';
+
+            let historyText = '';
+            if (Array.isArray(payload.conversationHistory) && payload.conversationHistory.length > 0) {
+                const recent = payload.conversationHistory.slice(-6);
+                const historyParts = [];
+                let runningChars = 0;
+                for (let i = recent.length - 1; i >= 0; i--) {
+                    const msg = recent[i];
+                    if (!msg || !msg.content || msg.role === 'system') continue;
+                    const text = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
+                    if (runningChars + text.length > 4000) break;
+                    runningChars += text.length;
+                    historyParts.unshift(`${msg.role === 'user' ? 'User' : 'Assistant'}: ${text}`);
+                }
+                historyText = historyParts.join('\n\n');
+            }
+
+            let fullPrompt = '';
+            if (pageContextText) {
+                fullPrompt += `[Webpage Context from ${payload.tabUrl || 'page'}]\n${pageContextText}\n\n`;
+            }
+            if (historyText) {
+                fullPrompt += `[Conversation History]\n${historyText}\n\n`;
+            }
+            fullPrompt += `[User Request]\n${payload.userPrompt}`;
+
+            const estimatedPromptTokens = Math.max(10, Math.ceil(fullPrompt.length / 4));
+
+            // Start prompt progress bar
+            this.startPromptProcessingProgress(assistantMessageDiv, estimatedPromptTokens, payload.modelId);
+            this.updateNanoStatus(assistantMessageDiv, '🧠 Gemini Nano ინიციალიზდება...');
+
+            // 4. Create on-device LanguageModel session
+            const monitorCallback = (m) => {
+                if (m && typeof m.addEventListener === 'function') {
+                    m.addEventListener('downloadprogress', (e) => {
+                        const percent = (e.total && e.total > 0) ? Math.round((e.loaded / e.total) * 100) : 0;
+                        this.updateNanoStatus(assistantMessageDiv, `📥 მოდელის ჩამოტვირთვა: ${percent}%...`);
+                    });
+                }
+            };
+
+            const sessionOptions = {
+                systemPrompt: systemPrompt,
+                initialPrompts: [{ role: 'system', content: systemPrompt }],
+                expectedInputs: [{ type: 'text' }],
+                expectedOutputs: [{ type: 'text', languages: ['en'] }],
+                monitor: monitorCallback
+            };
+
+            let session = null;
+            try {
+                session = await promptApi.create(sessionOptions);
+            } catch (initErr) {
+                console.warn('[GEMINI_NANO] Session create with initialPrompts failed, trying systemPrompt only:', initErr);
+                try {
+                    session = await promptApi.create({
+                        systemPrompt,
+                        expectedOutputs: [{ type: 'text', languages: ['en'] }],
+                        monitor: monitorCallback
+                    });
+                } catch (err2) {
+                    try {
+                        session = await promptApi.create({ systemPrompt, monitor: monitorCallback });
+                    } catch (err3) {
+                        session = await promptApi.create();
+                    }
+                }
+            }
+
+            this.currentNanoSession = session;
+
+            // 5. Stream response
+            this.updateNanoStatus(assistantMessageDiv, '✨ Gemini Nano აგენერირებს პასუხს...');
+
+            let stream = null;
+            try {
+                if (typeof session.promptStreaming === 'function') {
+                    stream = session.promptStreaming(fullPrompt);
+                }
+            } catch (streamErr) {
+                console.warn('[GEMINI_NANO] promptStreaming failed, will fallback to prompt():', streamErr);
+            }
+
+            let accumulatedText = '';
+            let firstTokenReceived = false;
+            const genStartTime = Date.now();
+
+            if (stream && typeof stream.getReader === 'function') {
+                const reader = stream.getReader();
+                let previousText = '';
+                while (!this.stopGeneration) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    const chunk = value || '';
+                    let delta = '';
+                    if (chunk.startsWith(previousText)) {
+                        delta = chunk.slice(previousText.length);
+                        previousText = chunk;
+                    } else {
+                        delta = chunk;
+                        previousText += chunk;
+                    }
+
+                    if (delta) {
+                        if (!firstTokenReceived) {
+                            firstTokenReceived = true;
+                            this.stopPromptProcessingProgress(true);
+                        }
+                        accumulatedText += delta;
+                        this.updateStreamingMessage(assistantMessageDiv, accumulatedText);
+                    }
+                }
+            } else if (stream && typeof stream[Symbol.asyncIterator] === 'function') {
+                let previousText = '';
+                for await (const chunk of stream) {
+                    if (this.stopGeneration) break;
+                    const textChunk = chunk || '';
+                    let delta = '';
+                    if (textChunk.startsWith(previousText)) {
+                        delta = textChunk.slice(previousText.length);
+                        previousText = textChunk;
+                    } else {
+                        delta = textChunk;
+                        previousText += textChunk;
+                    }
+
+                    if (delta) {
+                        if (!firstTokenReceived) {
+                            firstTokenReceived = true;
+                            this.stopPromptProcessingProgress(true);
+                        }
+                        accumulatedText += delta;
+                        this.updateStreamingMessage(assistantMessageDiv, accumulatedText);
+                    }
+                }
+            } else {
+                // Non-streaming fallback
+                this.updateNanoStatus(assistantMessageDiv, '⚡ Gemini Nano აგენერირებს პასუხს...');
+                const result = await session.prompt(fullPrompt);
+                accumulatedText = result || '';
+                this.stopPromptProcessingProgress(true);
+                this.updateStreamingMessage(assistantMessageDiv, accumulatedText);
+            }
+
+            const genDurationSec = Math.max(0.1, (Date.now() - genStartTime) / 1000);
+            const completionTokens = Math.max(1, Math.round(accumulatedText.length / 4));
+            const speed = completionTokens / genDurationSec;
+
+            const metrics = {
+                totalTokens: estimatedPromptTokens + completionTokens,
+                promptTokens: estimatedPromptTokens,
+                completionTokens: completionTokens,
+                cost: 0,
+                speed: speed,
+                durationInSeconds: genDurationSec,
+                finishReason: 'stop',
+                isLocal: true,
+                onDevice: true
+            };
+
+            const parsedResult = this.tryParseFollowUpQuestions(accumulatedText);
+            let mainContent = parsedResult.mainContent;
+            let followUpQuestions = parsedResult.questions;
+
+            this.finishStreamingMessage(assistantMessageDiv, mainContent, metrics);
+            if (followUpQuestions && followUpQuestions.length > 0 && this.enableSuggestedQuestions) {
+                this.displayFollowUpQuestions(followUpQuestions, assistantMessageDiv);
+            }
+
+            const assistantMessageEntry = { role: 'assistant', content: mainContent, metrics };
+            this.conversationHistory.push(assistantMessageEntry);
+            await this.saveChat();
+
+        } catch (err) {
+            console.error('[GEMINI_NANO] Direct stream error:', err);
+            if (this.isPromptProcessing) {
+                this.stopPromptProcessingProgress(false);
+            }
+            this.handleChatError(err, payload, assistantMessageDiv);
+        } finally {
+            if (this.currentNanoSession) {
+                try { this.currentNanoSession.destroy?.(); } catch (_) {}
+                this.currentNanoSession = null;
+            }
+            this.isGenerating = false;
+            this.toggleStopButton(false);
+        }
+    }
+
+    handleChatError(error, payload, assistantMessageDiv) {
+        const errorText = error.message || String(error);
+        if (assistantMessageDiv) {
+            const loadingIndicator = assistantMessageDiv.querySelector('#loading-indicator');
+            if (loadingIndicator) loadingIndicator.remove();
+        }
+
+        const errorDiv = document.createElement('div');
+        errorDiv.className = 'error-box-with-action';
+        errorDiv.style.cssText = 'padding: 12px 14px; margin: 8px 0; border-radius: 8px; background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.25); color: #ef4444; font-size: 13px; line-height: 1.5;';
+
+        const lines = errorText.split('\n').map(l => l.trim()).filter(Boolean);
+        const formattedErr = lines.map(line => `<div>${escapeHtml(line)}</div>`).join('');
+
+        let html = `<div style="font-weight: 600; margin-bottom: 4px;">⚠️ შეცდომა</div>${formattedErr}`;
+
+        // Find an alternate model to offer
+        const altModel = this.models.find(m => m.id !== payload?.modelId && m.id !== 'gemini-nano' && !m.serverEndpoint?.includes('chrome://ai'));
+        if (altModel) {
+            html += `
+                <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed rgba(239, 68, 68, 0.2); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                    <span style="color: var(--text-secondary, #64748b); font-size: 12px;">გსურთ შეკითხვის გადაგზავნა სხვა მოდელზე?</span>
+                    <button type="button" class="retry-with-alt-model-btn kc-btn" style="font-size: 12px; padding: 4px 10px; background: #3b82f6; color: #fff; border: none; border-radius: 4px; cursor: pointer;">
+                        🔄 სცადე ${escapeHtml(altModel.label)}-ით
+                    </button>
+                </div>
+            `;
+        }
+
+        errorDiv.innerHTML = html;
+
+        const retryBtn = errorDiv.querySelector('.retry-with-alt-model-btn');
+        if (retryBtn && altModel) {
+            retryBtn.addEventListener('click', async () => {
+                errorDiv.remove();
+                if (this.modelSelectorInstance) {
+                    this.modelSelectorInstance.selectModel(altModel.id);
+                } else if (this.elements.modelSelector) {
+                    this.elements.modelSelector.value = altModel.id;
+                    this.handleModelChange(altModel.id);
+                }
+                if (payload && payload.userPrompt) {
+                    this.elements.userInput.value = payload.userPrompt;
+                    this.handleSendMessage();
+                }
+            });
+        }
+
+        if (assistantMessageDiv) {
+            assistantMessageDiv.appendChild(errorDiv);
+        } else {
+            this.elements.chatArea.appendChild(errorDiv);
+        }
+
+        if (this.autoScroll) {
+            this.elements.chatArea.scrollTop = this.elements.chatArea.scrollHeight;
+        }
+    }
+
     autoResizeTextarea(textarea) {
         if (!textarea) return;
         const prevScrollTop = textarea.scrollTop;
+        
+        // Temporarily reset height to auto to recalculate true scrollHeight
         textarea.style.height = 'auto';
-        textarea.style.height = `${textarea.scrollHeight}px`;
+
+        const style = window.getComputedStyle(textarea);
+        const isBorderBox = style.boxSizing === 'border-box';
+        const borderTop = parseFloat(style.borderTopWidth) || 0;
+        const borderBottom = parseFloat(style.borderBottomWidth) || 0;
+        const borderTotal = isBorderBox ? (borderTop + borderBottom) : 0;
+
+        const minHeight = parseFloat(style.minHeight) || 38;
+        const maxHeight = parseFloat(style.maxHeight) || 280;
+
+        const contentHeight = textarea.scrollHeight + borderTotal;
+        const newHeight = Math.min(Math.max(contentHeight, minHeight), maxHeight);
+
+        textarea.style.height = `${newHeight}px`;
+
+        if (contentHeight > maxHeight) {
+            textarea.style.overflowY = 'auto';
+        } else {
+            textarea.style.overflowY = 'hidden';
+        }
+
         textarea.scrollTop = prevScrollTop;
     }
 
@@ -1437,6 +2126,7 @@ class ChatController {
         let accumulatedText = initialContent;
         const streamStartTime = Date.now();
         let streamMetrics = null;
+        let webSources = [];
 
         // If we have initial content, update UI immediately
         if (accumulatedText) {
@@ -1453,6 +2143,10 @@ class ChatController {
 
                 if (streamChunk.metrics) {
                     streamMetrics = streamChunk.metrics;
+                }
+
+                if (streamChunk.webSources && Array.isArray(streamChunk.webSources) && streamChunk.webSources.length > 0) {
+                    webSources = streamChunk.webSources;
                 }
 
                 if (!streamChunk.success) {
@@ -1538,11 +2232,17 @@ class ChatController {
         let followUpQuestions = parsedResult.questions;
 
         this.finishStreamingMessage(assistantMessageDiv, mainContent, streamMetrics);
+        if (webSources && webSources.length > 0) {
+            this.displayWebSources(webSources, assistantMessageDiv);
+        }
         if (followUpQuestions.length > 0) {
             this.displayFollowUpQuestions(followUpQuestions, assistantMessageDiv);
         }
 
         const assistantMessageEntry = { role: 'assistant', content: mainContent, metrics: streamMetrics };
+        if (webSources && webSources.length > 0) {
+            assistantMessageEntry.webSources = webSources;
+        }
         if (followUpQuestions.length > 0) {
             assistantMessageEntry.followUpQuestions = followUpQuestions;
         }
@@ -1779,7 +2479,13 @@ class ChatController {
 
         if (response.success) {
             this.renderMessageContent(assistantMessageDiv, response.data, 'assistant', response.metrics);
+            if (response.webSources && Array.isArray(response.webSources) && response.webSources.length > 0) {
+                this.displayWebSources(response.webSources, assistantMessageDiv);
+            }
             const assistantMessageEntry = { role: 'assistant', content: response.data, metrics: response.metrics };
+            if (response.webSources && Array.isArray(response.webSources) && response.webSources.length > 0) {
+                assistantMessageEntry.webSources = response.webSources;
+            }
             this.conversationHistory.push(assistantMessageEntry);
             this.saveChat(); // Save chat history after API response
 
@@ -2001,6 +2707,16 @@ class ChatController {
             const durationVal = metrics.durationInSeconds ? metrics.durationInSeconds.toFixed(1) : '0.0';
             const tokensVal = metrics.completionTokens || metrics.totalTokens || 0;
             const promptTokensVal = metrics.promptTokens || 0;
+
+            // On-Device Pill (Gemini Nano)
+            if (metrics.onDevice) {
+                const onDevicePill = document.createElement('span');
+                onDevicePill.className = 'metric-pill';
+                onDevicePill.style.cssText = 'background: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); font-weight: 600; padding: 2px 7px; border-radius: 6px; font-size: 11px;';
+                onDevicePill.title = 'Executed 100% on-device via Chrome Gemini Nano (Prompt API)';
+                onDevicePill.innerHTML = '⚡ On-Device';
+                metricsContainer.appendChild(onDevicePill);
+            }
 
             // Speed Pill
             const speedPill = document.createElement('span');
@@ -2228,6 +2944,14 @@ class ChatController {
     }
 
     async handleTtsPlay(button, text) {
+        // Toggle play/pause if this button is already playing via Web Speech API fallback
+        if (window.speechSynthesis && window.speechSynthesis.speaking && button.classList.contains('is-playing-speech-synthesis')) {
+            window.speechSynthesis.cancel();
+            button.classList.remove('is-playing-speech-synthesis');
+            button.innerHTML = getPlayIconSvg();
+            return;
+        }
+
         // Toggle play/pause if this button is already playing
         const activePlayer = window.sotaAudioPlayerInstance || (typeof AudioPlayerPopup !== 'undefined' && AudioPlayerPopup.getInstance ? AudioPlayerPopup.getInstance() : null);
         if (activePlayer && activePlayer.metadata && activePlayer.metadata.sourceButton === button) {
@@ -2326,10 +3050,64 @@ class ChatController {
 
         } catch (error) {
             console.error('TTS playback error:', error);
-            this.displayMessage(`TTS error: ${error.message}`, 'system');
-            button.innerHTML = getPlayIconSvg();
+            if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                this.displayMessage(`⚠️ Cloud TTS (${error.message}). გამოყენებულია ბრაუზერის ხმა (Speech Synthesis).`, 'system');
+                this.playBrowserSpeechSynthesis(button, cleanText, ttsModel);
+            } else {
+                this.displayMessage(`TTS error: ${error.message}`, 'system');
+                button.innerHTML = getPlayIconSvg();
+            }
         } finally {
             button.disabled = false;
+        }
+    }
+
+    playBrowserSpeechSynthesis(button, text, ttsModel) {
+        if (!('speechSynthesis' in window)) {
+            button.innerHTML = getPlayIconSvg();
+            return false;
+        }
+
+        try {
+            window.speechSynthesis.cancel();
+
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.rate = ttsModel?.speed || 1.0;
+
+            const kaCount = (text.match(/[\u10A0-\u10FF]/g) || []).length;
+            const ruCount = (text.match(/[\u0400-\u04FF]/g) || []).length;
+
+            let lang = 'en-US';
+            if (kaCount > 0) lang = 'ka-GE';
+            else if (ruCount > 0) lang = 'ru-RU';
+
+            utterance.lang = lang;
+            const voices = window.speechSynthesis.getVoices();
+            const matchedVoice = voices.find(v => v.lang === lang || v.lang.startsWith(lang.split('-')[0]));
+            if (matchedVoice) {
+                utterance.voice = matchedVoice;
+            }
+
+            button.classList.add('is-playing-speech-synthesis');
+            button.innerHTML = getPauseIconSvg();
+
+            utterance.onend = () => {
+                button.classList.remove('is-playing-speech-synthesis');
+                button.innerHTML = getPlayIconSvg();
+            };
+
+            utterance.onerror = (e) => {
+                console.warn('[WebSpeech Fallback] Error:', e);
+                button.classList.remove('is-playing-speech-synthesis');
+                button.innerHTML = getPlayIconSvg();
+            };
+
+            window.speechSynthesis.speak(utterance);
+            return true;
+        } catch (e) {
+            console.error('[WebSpeech Fallback] Exception:', e);
+            button.innerHTML = getPlayIconSvg();
+            return false;
         }
     }
 
@@ -2837,6 +3615,19 @@ class ChatController {
         }
 
         try {
+            const promptApi = window.LanguageModel || window.ai?.languageModel;
+            if (this.isGeminiNanoModel(this.selectedModelId) && promptApi) {
+                await this.handleGeminiNanoDirectStream({
+                    modelId: this.selectedModelId,
+                    userPrompt: originalUserPromptEntry2.content,
+                    conversationHistory: historyForApi.map(msg => ({ role: msg.role, content: msg.content })),
+                    shouldAnalyzePageContent: shouldAnalyzePageContentForRegen,
+                    tabId: tabIdForRegen,
+                    tabUrl: tabUrlForRegen
+                }, messageDiv);
+                return;
+            }
+
             let response = await chrome.runtime.sendMessage({
                 type: 'REGENERATE_ASSISTANT_RESPONSE',
                 payload: {
@@ -3006,6 +3797,10 @@ class ChatController {
                 stopBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12"></rect></svg>';
                 stopBtn.addEventListener('click', () => {
                     this.stopGeneration = true;
+                    if (this.currentNanoSession) {
+                        try { this.currentNanoSession.destroy?.(); } catch (_) {}
+                        this.currentNanoSession = null;
+                    }
                     if (this.isPromptProcessing) {
                         this.stopPromptProcessingProgress(false);
                     }
@@ -3032,12 +3827,41 @@ class ChatController {
         }
     }
 
+    isGeminiNanoModel(modelId = this.selectedModelId) {
+        if (!modelId) return false;
+        if (modelId === 'gemini-nano') return true;
+        if (!this.models) return false;
+        const model = this.models.find(m => m.id === modelId);
+        if (!model) return false;
+        if (model.isBuiltIn || model.id === 'gemini-nano') return true;
+        const ep = (model.serverEndpoint || model.endpoint || '').toLowerCase();
+        return ep.includes('chrome://ai') || (model.label && model.label.toLowerCase().includes('nano'));
+    }
+
     isLocalModel(modelId = this.selectedModelId) {
         if (!this.models) return false;
         const model = this.models.find(m => m.id === modelId);
         if (!model) return false;
+        if (this.isGeminiNanoModel(modelId)) return true;
         const ep = (model.serverEndpoint || model.endpoint || '').toLowerCase();
         return ep.includes('localhost') || ep.includes('127.0.0.1') || ep.includes('::1') || ep.includes('.local');
+    }
+
+    updateNanoStatus(messageDiv, statusText) {
+        if (!messageDiv || !statusText) return;
+        let statusEl = messageDiv.querySelector('.nano-live-status');
+        if (!statusEl) {
+            const indicator = messageDiv.querySelector('#loading-indicator, .local-prompt-progress');
+            if (indicator) {
+                statusEl = document.createElement('div');
+                statusEl.className = 'nano-live-status';
+                statusEl.style.cssText = 'font-size: 11px; color: var(--text-muted, #64748b); margin-top: 6px; text-align: center; font-style: italic;';
+                indicator.appendChild(statusEl);
+            }
+        }
+        if (statusEl) {
+            statusEl.textContent = statusText;
+        }
     }
 
     startPromptProcessingProgress(messageDiv, estimatedTokens, modelId = this.selectedModelId) {
@@ -3048,16 +3872,21 @@ class ChatController {
 
         const model = this.models?.find(m => m.id === modelId);
         const modelKey = model ? (model.id || model.label || 'default') : 'default';
+        const isNano = this.isGeminiNanoModel(modelId);
 
         // Intelligent base speed estimate based on model size/architecture
         let defaultSpeed = 70;
-        const nameLower = (model?.modelRequestName || model?.label || '').toLowerCase();
-        if (nameLower.includes('27b') || nameLower.includes('32b') || nameLower.includes('70b')) {
-            defaultSpeed = 25;
-        } else if (nameLower.includes('7b') || nameLower.includes('8b') || nameLower.includes('9b') || nameLower.includes('14b')) {
-            defaultSpeed = 50;
-        } else if (nameLower.includes('1b') || nameLower.includes('2b') || nameLower.includes('3b') || nameLower.includes('4b')) {
-            defaultSpeed = 110;
+        if (isNano) {
+            defaultSpeed = 40; // On-device prompt prefill speed (tok/s)
+        } else {
+            const nameLower = (model?.modelRequestName || model?.label || '').toLowerCase();
+            if (nameLower.includes('27b') || nameLower.includes('32b') || nameLower.includes('70b')) {
+                defaultSpeed = 25;
+            } else if (nameLower.includes('7b') || nameLower.includes('8b') || nameLower.includes('9b') || nameLower.includes('14b')) {
+                defaultSpeed = 50;
+            } else if (nameLower.includes('1b') || nameLower.includes('2b') || nameLower.includes('3b') || nameLower.includes('4b')) {
+                defaultSpeed = 110;
+            }
         }
 
         let learnedSpeed = defaultSpeed;
@@ -3072,22 +3901,28 @@ class ChatController {
         this.promptProcessingExpectedDurationSec = expectedDurationSec;
         this.promptProcessingLearnedSpeed = learnedSpeed;
 
+        const badgeLabel = isNano ? '⚡ On-Device • Gemini Nano' : 'Local Model';
+        const badgeDotColor = isNano ? '#10b981' : '#3b82f6';
+        const titleText = isNano ? 'კონტექსტის ანალიზი...' : 'Processing Prompt';
+        const initialStatus = isNano ? 'მოდელი ამუშავებს მონაცემებს ლოკალურად თქვენს მოწყობილობაზე...' : '';
+
         const indicator = messageDiv.querySelector('#loading-indicator');
         if (indicator) {
             indicator.className = 'local-prompt-progress';
             indicator.innerHTML = `
                 <div class="lpp-header">
-                    <div class="lpp-badge"><span class="lpp-pulse-dot"></span> Local Model</div>
-                    <div class="lpp-title">Processing Prompt</div>
+                    <div class="lpp-badge"><span class="lpp-pulse-dot" style="background: ${badgeDotColor};"></span> ${badgeLabel}</div>
+                    <div class="lpp-title">${titleText}</div>
                     <div class="lpp-percentage">0%</div>
                 </div>
                 <div class="lpp-bar-track">
-                    <div class="lpp-bar-fill" style="width: 0%"></div>
+                    <div class="lpp-bar-fill" style="width: 0%; ${isNano ? 'background: linear-gradient(90deg, #10b981, #06b6d4);' : ''}"></div>
                 </div>
                 <div class="lpp-footer">
                     <div class="lpp-tokens">0 / ${estimatedTokens.toLocaleString()} tokens</div>
                     <div class="lpp-time">⏱️ 0.0s</div>
                 </div>
+                ${initialStatus ? `<div class="nano-live-status" style="font-size: 11px; color: var(--text-muted, #64748b); margin-top: 6px; text-align: center; font-style: italic;">${initialStatus}</div>` : ''}
             `;
         }
 
@@ -3318,7 +4153,10 @@ class ChatController {
             this.clearChat();
             this.conversationHistory = messages;
             messages.forEach(msg => {
-                this.displayMessage(msg.content, msg.role, false, msg.metrics);
+                const messageDiv = this.displayMessage(msg.content, msg.role, false, msg.metrics);
+                if (msg.role === 'assistant' && msg.webSources && msg.webSources.length > 0) {
+                    this.displayWebSources(msg.webSources, messageDiv);
+                }
             });
         }
     }
@@ -3345,6 +4183,9 @@ class ChatController {
 
         chat.messages.forEach(msg => {
             const messageDiv = this.displayMessage(msg.content, msg.role, false, msg.metrics);
+            if (msg.role === 'assistant' && msg.webSources && msg.webSources.length > 0) {
+                this.displayWebSources(msg.webSources, messageDiv);
+            }
             if (msg.role === 'assistant' && msg.followUpQuestions && msg.followUpQuestions.length > 0 && this.enableSuggestedQuestions) {
                 this.displayFollowUpQuestions(msg.followUpQuestions, messageDiv);
             }

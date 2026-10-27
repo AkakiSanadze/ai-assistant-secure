@@ -80,6 +80,12 @@ export class CommandPalette {
                 action: () => this.chatController.clearChat && this.chatController.clearChat()
             },
             {
+                id: 'action_export_chat',
+                title: '📥 Export Chat to Markdown (.md)',
+                badge: 'Export',
+                action: () => this.chatController.exportChatAsMarkdown && this.chatController.exportChatAsMarkdown()
+            },
+            {
                 id: 'action_open_options',
                 title: '⚙️ Open Options & Settings',
                 badge: 'Settings',

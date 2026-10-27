@@ -26,6 +26,8 @@ document.addEventListener('DOMContentLoaded', () => {
             promptButtonsContainer: 'prompt-buttons-container',
             micBtn: 'mic-btn',
             councilModeToggle: 'council-mode-toggle',
+            agentModeToggle: 'agent-mode-toggle',
+            exportChatBtn: 'export-chat-btn',
             councilConfig: 'council-config',
             councilMembers: 'council-members-list',
             councilChairman: 'council-chairman',

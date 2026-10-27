@@ -1242,11 +1242,12 @@ button.destructive:hover {
     border-radius: var(--radius-lg);
     min-height: 44px;
     resize: none;
-    max-height: 200px;
-    overflow-y: auto;
+    max-height: 280px;
+    overflow-y: hidden;
     line-height: var(--lh-normal);
     color: var(--color-text);
-    transition: all var(--duration-fast) var(--ease-standard);
+    box-sizing: border-box;
+    transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
 }
 
 #user-input:focus {
@@ -2853,6 +2854,7 @@ header {
 #web-scraping-toggle:checked+label.icon-btn,
 #shape-with-page-content-toggle:checked+label.icon-btn,
 #auto-read-tts-toggle:checked+label.icon-btn,
+#agent-mode-toggle:checked+label.icon-btn,
 #council-mode-toggle:checked+label.icon-btn,
 #debate-mode-toggle:checked+label.icon-btn {
     background-color: rgba(var(--primary-accent-color-rgb), 0.15);

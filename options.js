@@ -51,6 +51,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         modelForm.reset();
         const modelIdInput = document.getElementById('model-id');
         modelIdInput.value = '';
+        if (modelForm.elements['serverEndpoint']) modelForm.elements['serverEndpoint'].disabled = false;
+        if (modelForm.elements['apiKey']) modelForm.elements['apiKey'].disabled = false;
+        if (modelForm.elements['modelRequestName']) modelForm.elements['modelRequestName'].disabled = false;
 
         // Reset UI elements
         const testBadge = document.getElementById('test-status-badge');
