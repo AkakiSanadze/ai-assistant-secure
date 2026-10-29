@@ -177,10 +177,13 @@ async function processStreamingResponse(response) {
                             const delta = parsed.choices?.[0]?.delta;
                             if (delta) {
                                 // Extract reasoning content into thinking tags
-                                if (delta.reasoning_content) {
+                                const reasoningText = delta.reasoning_content || delta.reasoning;
+                                if (reasoningText) {
                                     if (!controller.thinkingStarted) {
-                                        delta.reasoning_content = '<think>' + delta.reasoning_content;
+                                        delta.reasoning_content = '<think>' + reasoningText;
                                         controller.thinkingStarted = true;
+                                    } else {
+                                        delta.reasoning_content = reasoningText;
                                     }
                                 } else if (delta.content) {
                                     if (controller.thinkingStarted && !controller.thinkingEnded) {

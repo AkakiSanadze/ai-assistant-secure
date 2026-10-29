@@ -237,6 +237,102 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     } catch (e) {
         console.warn("Could not check/initialize default TTS models:", e);
     }
+
+    try {
+        const { models, mlxModelInitialized } = await chrome.storage.local.get(['models', 'mlxModelInitialized']);
+        if (!mlxModelInitialized) {
+            const currentModels = Array.isArray(models) ? [...models] : [];
+            const hasMlx = currentModels.some(m => m.id === 'mlx-qwen3-4b-thinking' || (m.modelRequestName === 'mlx-community/Qwen3-4B-Thinking-2507-4bit' && m.serverEndpoint && m.serverEndpoint.includes('8080')));
+            if (!hasMlx) {
+                const defaultMlx = {
+                    id: 'mlx-qwen3-4b-thinking',
+                    label: 'MLX - Qwen3 4B Thinking (Local)',
+                    modelRequestName: 'mlx-community/Qwen3-4B-Thinking-2507-4bit',
+                    serverEndpoint: 'http://localhost:8080/v1/chat/completions',
+                    apiKey: '',
+                    contextSize: 8192,
+                    maxCompletionTokens: 4096,
+                    promptTokenCost: 0,
+                    completionTokenCost: 0,
+                    temperature: 0.7,
+                    topP: 0.9,
+                    topK: 40,
+                    systemPrompt: 'You are a helpful assistant.',
+                    visionSupport: false,
+                    thinkSupport: true,
+                    webSearchSupport: false,
+                    webScrapingSupport: false,
+                    webSearchPrice: 10,
+                    webScrapingPrice: 10,
+                    isDefault: currentModels.length === 0
+                };
+                currentModels.push(defaultMlx);
+                await chrome.storage.local.set({ models: currentModels, mlxModelInitialized: true });
+                console.log("MLX Qwen3-4B-Thinking default model initialized.");
+            } else {
+                await chrome.storage.local.set({ mlxModelInitialized: true });
+            }
+        }
+    } catch (e) {
+        console.warn("Could not check/initialize MLX model:", e);
+    }
+
+    try {
+        const { models, mlxInstructModelInitialized } = await chrome.storage.local.get(['models', 'mlxInstructModelInitialized']);
+        if (!mlxInstructModelInitialized) {
+            const currentModels = Array.isArray(models) ? [...models] : [];
+            const hasMlxInstruct = currentModels.some(m => m.id === 'mlx-qwen3-4b-instruct' || (m.modelRequestName === 'mlx-community/Qwen3-4B-Instruct-2507-4bit' && m.serverEndpoint && m.serverEndpoint.includes('8080')));
+            if (!hasMlxInstruct) {
+                const defaultMlxInstruct = {
+                    id: 'mlx-qwen3-4b-instruct',
+                    label: 'MLX - Qwen3 4B Instruct (Fast)',
+                    modelRequestName: 'mlx-community/Qwen3-4B-Instruct-2507-4bit',
+                    serverEndpoint: 'http://localhost:8080/v1/chat/completions',
+                    apiKey: '',
+                    contextSize: 8192,
+                    maxCompletionTokens: 4096,
+                    promptTokenCost: 0,
+                    completionTokenCost: 0,
+                    temperature: 0.7,
+                    topP: 0.9,
+                    topK: 40,
+                    systemPrompt: 'You are a helpful assistant.',
+                    visionSupport: false,
+                    thinkSupport: false,
+                    webSearchSupport: false,
+                    webScrapingSupport: false,
+                    webSearchPrice: 10,
+                    webScrapingPrice: 10,
+                    isDefault: false
+                };
+                currentModels.push(defaultMlxInstruct);
+                await chrome.storage.local.set({ models: currentModels, mlxInstructModelInitialized: true });
+                console.log("MLX Qwen3-4B-Instruct default model initialized.");
+            } else {
+                await chrome.storage.local.set({ mlxInstructModelInitialized: true });
+            }
+        }
+    } catch (e) {
+        console.warn("Could not check/initialize MLX Instruct model:", e);
+    }
+
+    // One-time migration: shrink the MLX model's context budget so page content doesn't
+    // cause minute-long prompt processing on Apple Silicon (8192 ctx => max ~16K page chars)
+    try {
+        const { models, mlxContextTuned } = await chrome.storage.local.get(['models', 'mlxContextTuned']);
+        if (!mlxContextTuned && Array.isArray(models)) {
+            let changed = false;
+            for (const m of models) {
+                if (m.id === 'mlx-qwen3-4b-thinking' && Number(m.contextSize) === 32768) {
+                    m.contextSize = 8192;
+                    changed = true;
+                }
+            }
+            await chrome.storage.local.set(changed ? { models, mlxContextTuned: true } : { mlxContextTuned: true });
+        }
+    } catch (e) {
+        console.warn("Could not tune MLX model context:", e);
+    }
     chrome.contextMenus.create({
         id: "sendToAI",
         title: "Send selected text to AI Assistant",
@@ -1031,7 +1127,7 @@ function normalizeChatEndpoint(urlStr) {
     if (url.endsWith('/v1') || url.endsWith('/v1/')) {
         return url.replace(/\/+$/, '') + '/chat/completions';
     }
-    if (/:(1234|1235|11434)\/?$/.test(url)) {
+    if (/:(1234|1235|11434|8080)\/?$/.test(url)) {
         return url.replace(/\/+$/, '') + '/v1/chat/completions';
     }
     if (/^https?:\/\/[^/]+:\d+\/?$/.test(url)) {
@@ -1050,7 +1146,7 @@ function normalizeModelsEndpoint(urlStr) {
     if (url.endsWith('/v1') || url.endsWith('/v1/')) {
         return url.replace(/\/+$/, '') + '/models';
     }
-    if (/:(1234|1235|11434)\/?$/.test(url)) {
+    if (/:(1234|1235|11434|8080)\/?$/.test(url)) {
         return url.replace(/\/+$/, '') + '/v1/models';
     }
     if (/^https?:\/\/[^/]+:\d+\/?$/.test(url)) {
@@ -1302,7 +1398,8 @@ async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScra
     }
 
     // Include usage in streaming responses for supported providers
-    if (modelConfig.serverEndpoint.includes('openai.com') || modelConfig.serverEndpoint.includes('openrouter.ai')) {
+    // Local servers (MLX, LM Studio, Ollama) also report exact token usage, which keeps speed metrics accurate
+    if (modelConfig.serverEndpoint.includes('openai.com') || modelConfig.serverEndpoint.includes('openrouter.ai') || isLocalEndpoint(modelConfig.serverEndpoint)) {
         apiRequestBody.stream_options = { include_usage: true };
     }
 
@@ -1377,7 +1474,12 @@ async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScra
                     return await handleStreamingResponse(response);
                 } else {
                     const responseData = await response.json();
-                    const assistantReply = responseData.choices?.[0]?.message?.content?.trim() || 'No content in response.';
+                    let assistantReply = responseData.choices?.[0]?.message?.content || '';
+                    if (responseData.choices?.[0]?.message?.reasoning) {
+                        assistantReply = `<think>${responseData.choices[0].message.reasoning}</think>\n${assistantReply}`.trim();
+                    } else {
+                        assistantReply = assistantReply.trim() || 'No content in response.';
+                    }
                     const durationInSeconds = Math.max(0.1, (Date.now() - startTime) / 1000);
                     const usage = responseData.usage || {};
                     const promptTokens = usage.prompt_tokens || messages.reduce((acc, m) => acc + Math.ceil((typeof m.content === 'string' ? m.content.length : 10) / 4), 0);
@@ -1743,13 +1845,14 @@ function processSseBuffer(streamInfo, isFinal = false) {
                 if (parsed.choices && parsed.choices[0]) {
                     const delta = parsed.choices[0].delta;
 
-                    // Handle reasoning content (Venice/Deepseek)
-                    if (delta && delta.reasoning_content) {
+                    // Handle reasoning content (Venice/Deepseek/MLX)
+                    const reasoningText = delta && (delta.reasoning_content || delta.reasoning);
+                    if (reasoningText) {
                         if (!streamInfo.thinkingStarted) {
                             content += '<think>';
                             streamInfo.thinkingStarted = true;
                         }
-                        content += delta.reasoning_content;
+                        content += reasoningText;
                         streamInfo.completionTokens += 1;
                     } else if (delta && delta.content) {
                         if (streamInfo.thinkingStarted && !streamInfo.thinkingEnded) {
@@ -1799,14 +1902,15 @@ function processSseBuffer(streamInfo, isFinal = false) {
                 }
             }
             if (delta) {
-                if (delta.reasoning_content) {
+                const reasoningText = delta.reasoning_content || delta.reasoning;
+                if (reasoningText) {
                     if (!streamInfo.thinkingStarted) {
                         content += '<think>';
                         streamInfo.thinkingStarted = true;
                     }
-                    content += delta.reasoning_content;
+                    content += reasoningText;
                     streamInfo.completionTokens += 1;
-                } else if (delta && delta.content) {
+                } else if (delta.content) {
                     if (streamInfo.thinkingStarted && !streamInfo.thinkingEnded) {
                         content += '</think>';
                         streamInfo.thinkingEnded = true;
@@ -1820,6 +1924,10 @@ function processSseBuffer(streamInfo, isFinal = false) {
     }
 
     streamInfo.buffer = buffer_;
+    if (content && !streamInfo.firstTokenTime) {
+        // Time of first generated token: separates prompt processing (TTFT) from generation speed
+        streamInfo.firstTokenTime = Date.now();
+    }
     streamInfo.totalChars = (streamInfo.totalChars || 0) + content.length;
     streamInfo.pendingContent = (streamInfo.pendingContent || '') + content;
 }
@@ -1941,6 +2049,14 @@ async function finalizeAndLogStream(streamId) {
 
         const speed = durationInSeconds > 0 ? finalCompletionTokens / durationInSeconds : 0;
 
+        // Pure generation speed (excludes prompt processing / model load time)
+        const firstTokenTime = streamInfo.firstTokenTime;
+        const timeToFirstToken = firstTokenTime ? Math.max(0, (firstTokenTime - startTime) / 1000) : null;
+        const generationSeconds = firstTokenTime ? (endTime - firstTokenTime) / 1000 : 0;
+        const generationSpeed = generationSeconds > 0.2 && finalCompletionTokens > 1
+            ? (finalCompletionTokens - 1) / generationSeconds
+            : speed;
+
         // Get model costs
         const result = await chrome.storage.local.get('models');
         const models = result.models || [];
@@ -1968,7 +2084,9 @@ async function finalizeAndLogStream(streamId) {
 
         const metrics = {
             cost: cost,
-            speed: speed,
+            speed: generationSpeed,
+            overallSpeed: speed,
+            timeToFirstToken: timeToFirstToken,
             promptTokens: promptTokens,
             completionTokens: finalCompletionTokens,
             totalTokens: promptTokens + finalCompletionTokens,
@@ -1981,7 +2099,7 @@ async function finalizeAndLogStream(streamId) {
             promptTokens: promptTokens,
             completionTokens: finalCompletionTokens,
             cost: cost,
-            speed: speed,
+            speed: generationSpeed,
             finishReason: finalUsage.finish_reason || 'unknown',
             webSearchUsed: streamInfo.enableWebSearch || false,
             webScrapingUsed: streamInfo.enableWebScraping || false,

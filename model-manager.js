@@ -5,6 +5,34 @@ let editingModelId = null;
 
 // Provider Presets Definition
 const PROVIDER_PRESETS = {
+    'mlx': {
+        label: 'MLX - Qwen3 4B Thinking (Local)',
+        endpoint: 'http://localhost:8080/v1/chat/completions',
+        modelRequestName: 'mlx-community/Qwen3-4B-Thinking-2507-4bit',
+        apiKeyRequired: false,
+        contextSize: 8192,
+        maxCompletionTokens: 4096,
+        promptTokenCost: 0,
+        completionTokenCost: 0,
+        thinkSupport: true,
+        visionSupport: false,
+        webSearchSupport: false,
+        webScrapingSupport: false
+    },
+    'mlx-instruct': {
+        label: 'MLX - Qwen3 4B Instruct (Fast)',
+        endpoint: 'http://localhost:8080/v1/chat/completions',
+        modelRequestName: 'mlx-community/Qwen3-4B-Instruct-2507-4bit',
+        apiKeyRequired: false,
+        contextSize: 8192,
+        maxCompletionTokens: 4096,
+        promptTokenCost: 0,
+        completionTokenCost: 0,
+        thinkSupport: false,
+        visionSupport: false,
+        webSearchSupport: false,
+        webScrapingSupport: false
+    },
     'lm-studio': {
         label: 'LM Studio - Local',
         endpoint: 'http://localhost:1235/v1/chat/completions',
@@ -34,6 +62,7 @@ const PROVIDER_PRESETS = {
     'openai': {
         label: 'OpenAI - GPT-4o',
         endpoint: 'https://api.openai.com/v1/chat/completions',
+        modelRequestName: 'gpt-4o',
         apiKeyRequired: true,
         contextSize: 128000,
         maxCompletionTokens: 4096,
@@ -45,6 +74,7 @@ const PROVIDER_PRESETS = {
     'openrouter': {
         label: 'OpenRouter - Auto',
         endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+        modelRequestName: 'auto',
         apiKeyRequired: true,
         contextSize: 131072,
         maxCompletionTokens: 4096,
@@ -56,6 +86,7 @@ const PROVIDER_PRESETS = {
     'venice': {
         label: 'Venice AI',
         endpoint: 'https://api.venice.ai/api/v1/chat/completions',
+        modelRequestName: 'default',
         apiKeyRequired: true,
         contextSize: 1000000,
         maxCompletionTokens: 8192,
@@ -67,6 +98,7 @@ const PROVIDER_PRESETS = {
     'groq': {
         label: 'Groq - Fast',
         endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+        modelRequestName: 'llama-3.3-70b-versatile',
         apiKeyRequired: true,
         contextSize: 128000,
         maxCompletionTokens: 4096,
@@ -108,7 +140,7 @@ function normalizeChatEndpoint(urlStr) {
     if (url.endsWith('/v1') || url.endsWith('/v1/')) {
         return url.replace(/\/+$/, '') + '/chat/completions';
     }
-    if (/:(1234|1235|11434)\/?$/.test(url)) {
+    if (/:(1234|1235|11434|8080)\/?$/.test(url)) {
         return url.replace(/\/+$/, '') + '/v1/chat/completions';
     }
     if (/^https?:\/\/[^/]+:\d+\/?$/.test(url)) {
@@ -128,7 +160,7 @@ function normalizeModelsEndpoint(urlStr) {
     if (url.endsWith('/v1') || url.endsWith('/v1/')) {
         return url.replace(/\/+$/, '') + '/models';
     }
-    if (/:(1234|1235|11434)\/?$/.test(url)) {
+    if (/:(1234|1235|11434|8080)\/?$/.test(url)) {
         return url.replace(/\/+$/, '') + '/v1/models';
     }
     if (/^https?:\/\/[^/]+:\d+\/?$/.test(url)) {
@@ -218,7 +250,7 @@ function updateApiKeyRequirements(endpointUrl) {
         apiKeyLabel.textContent = isLocal ? 'API Key (Optional for Local):' : 'API Key*:';
     }
     if (apiKeyHint) {
-        apiKeyHint.textContent = isLocal ? 'Optional for local servers (LM Studio, Ollama). Leave blank if not required.' : 'Required for cloud AI providers.';
+        apiKeyHint.textContent = isLocal ? 'Optional for local servers (MLX, LM Studio, Ollama). Leave blank if not required.' : 'Required for cloud AI providers.';
     }
     if (apiKeyInput) {
         apiKeyInput.placeholder = isLocal ? 'Not needed (leave blank for local)' : 'Enter your API key';
@@ -228,7 +260,7 @@ function updateApiKeyRequirements(endpointUrl) {
 // Load and display models
 async function loadModels() {
     try {
-        const result = await chrome.storage.local.get('models');
+        const result = await chrome.storage.local.get(['models', 'mlxModelInitialized', 'mlxInstructModelInitialized']);
         let modelsList = result.models || [];
 
         // Remove duplicate models to ensure data integrity
@@ -241,6 +273,66 @@ async function loadModels() {
             if (modelsList.length > 0 && !modelsList.some(m => m.isDefault)) {
                 modelsList[0].isDefault = true;
             }
+        }
+
+        // Initialize MLX Thinking model if not present or initialized yet
+        if (!result.mlxModelInitialized) {
+            const hasMlx = modelsList.some(m => m.id === 'mlx-qwen3-4b-thinking' || (m.modelRequestName === 'mlx-community/Qwen3-4B-Thinking-2507-4bit' && m.serverEndpoint && m.serverEndpoint.includes('8080')));
+            if (!hasMlx) {
+                modelsList.push({
+                    id: 'mlx-qwen3-4b-thinking',
+                    label: 'MLX - Qwen3 4B Thinking (Local)',
+                    modelRequestName: 'mlx-community/Qwen3-4B-Thinking-2507-4bit',
+                    serverEndpoint: 'http://localhost:8080/v1/chat/completions',
+                    apiKey: '',
+                    contextSize: 8192,
+                    maxCompletionTokens: 4096,
+                    promptTokenCost: 0,
+                    completionTokenCost: 0,
+                    temperature: 0.7,
+                    topP: 0.9,
+                    topK: 40,
+                    systemPrompt: 'You are a helpful assistant.',
+                    visionSupport: false,
+                    thinkSupport: true,
+                    webSearchSupport: false,
+                    webScrapingSupport: false,
+                    webSearchPrice: 10,
+                    webScrapingPrice: 10,
+                    isDefault: modelsList.length === 0
+                });
+            }
+            await chrome.storage.local.set({ mlxModelInitialized: true });
+        }
+
+        // Initialize MLX Instruct (Fast) model if not present or initialized yet
+        if (!result.mlxInstructModelInitialized) {
+            const hasMlxInstruct = modelsList.some(m => m.id === 'mlx-qwen3-4b-instruct' || (m.modelRequestName === 'mlx-community/Qwen3-4B-Instruct-2507-4bit' && m.serverEndpoint && m.serverEndpoint.includes('8080')));
+            if (!hasMlxInstruct) {
+                modelsList.push({
+                    id: 'mlx-qwen3-4b-instruct',
+                    label: 'MLX - Qwen3 4B Instruct (Fast)',
+                    modelRequestName: 'mlx-community/Qwen3-4B-Instruct-2507-4bit',
+                    serverEndpoint: 'http://localhost:8080/v1/chat/completions',
+                    apiKey: '',
+                    contextSize: 8192,
+                    maxCompletionTokens: 4096,
+                    promptTokenCost: 0,
+                    completionTokenCost: 0,
+                    temperature: 0.7,
+                    topP: 0.9,
+                    topK: 40,
+                    systemPrompt: 'You are a helpful assistant.',
+                    visionSupport: false,
+                    thinkSupport: false,
+                    webSearchSupport: false,
+                    webScrapingSupport: false,
+                    webSearchPrice: 10,
+                    webScrapingPrice: 10,
+                    isDefault: false
+                });
+            }
+            await chrome.storage.local.set({ mlxInstructModelInitialized: true });
         }
 
         // Save the cleaned list back to storage
@@ -713,6 +805,9 @@ function setupModelFormInteractions() {
             if (!preset) return;
 
             if (preset.endpoint) modelForm.elements['serverEndpoint'].value = preset.endpoint;
+            if (preset.modelRequestName && modelForm.elements['modelRequestName']) {
+                modelForm.elements['modelRequestName'].value = preset.modelRequestName;
+            }
             if (providerKey === 'lm-studio') {
                 detectActiveLMStudioPort().then(detectedPort => {
                     if (chip.classList.contains('active')) {

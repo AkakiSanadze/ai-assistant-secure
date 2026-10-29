@@ -859,7 +859,7 @@ class ChatController {
     }
 
     async loadModels() {
-        const data = await chrome.storage.local.get(['models', 'selectedModelId']);
+        const data = await chrome.storage.local.get(['models', 'selectedModelId', 'mlxModelInitialized', 'mlxInstructModelInitialized']);
         this.models = data.models || [];
 
         // Migration: Remove any stored Gemini Nano / Chrome AI models
@@ -869,6 +869,74 @@ class ChatController {
             if (this.models.length > 0 && !this.models.some(m => m.isDefault)) {
                 this.models[0].isDefault = true;
             }
+            chrome.storage.local.set({ models: this.models }).catch(() => {});
+        }
+
+        let modelsUpdated = false;
+
+        // Initialize MLX Thinking model if not present or initialized yet
+        if (!data.mlxModelInitialized) {
+            const hasMlx = this.models.some(m => m.id === 'mlx-qwen3-4b-thinking' || (m.modelRequestName === 'mlx-community/Qwen3-4B-Thinking-2507-4bit' && m.serverEndpoint && m.serverEndpoint.includes('8080')));
+            if (!hasMlx) {
+                this.models.push({
+                    id: 'mlx-qwen3-4b-thinking',
+                    label: 'MLX - Qwen3 4B Thinking (Local)',
+                    modelRequestName: 'mlx-community/Qwen3-4B-Thinking-2507-4bit',
+                    serverEndpoint: 'http://localhost:8080/v1/chat/completions',
+                    apiKey: '',
+                    contextSize: 8192,
+                    maxCompletionTokens: 4096,
+                    promptTokenCost: 0,
+                    completionTokenCost: 0,
+                    temperature: 0.7,
+                    topP: 0.9,
+                    topK: 40,
+                    systemPrompt: 'You are a helpful assistant.',
+                    visionSupport: false,
+                    thinkSupport: true,
+                    webSearchSupport: false,
+                    webScrapingSupport: false,
+                    webSearchPrice: 10,
+                    webScrapingPrice: 10,
+                    isDefault: this.models.length === 0
+                });
+                modelsUpdated = true;
+            }
+            chrome.storage.local.set({ mlxModelInitialized: true }).catch(() => {});
+        }
+
+        // Initialize MLX Instruct (Fast) model if not present or initialized yet
+        if (!data.mlxInstructModelInitialized) {
+            const hasMlxInstruct = this.models.some(m => m.id === 'mlx-qwen3-4b-instruct' || (m.modelRequestName === 'mlx-community/Qwen3-4B-Instruct-2507-4bit' && m.serverEndpoint && m.serverEndpoint.includes('8080')));
+            if (!hasMlxInstruct) {
+                this.models.push({
+                    id: 'mlx-qwen3-4b-instruct',
+                    label: 'MLX - Qwen3 4B Instruct (Fast)',
+                    modelRequestName: 'mlx-community/Qwen3-4B-Instruct-2507-4bit',
+                    serverEndpoint: 'http://localhost:8080/v1/chat/completions',
+                    apiKey: '',
+                    contextSize: 8192,
+                    maxCompletionTokens: 4096,
+                    promptTokenCost: 0,
+                    completionTokenCost: 0,
+                    temperature: 0.7,
+                    topP: 0.9,
+                    topK: 40,
+                    systemPrompt: 'You are a helpful assistant.',
+                    visionSupport: false,
+                    thinkSupport: false,
+                    webSearchSupport: false,
+                    webScrapingSupport: false,
+                    webSearchPrice: 10,
+                    webScrapingPrice: 10,
+                    isDefault: false
+                });
+                modelsUpdated = true;
+            }
+            chrome.storage.local.set({ mlxInstructModelInitialized: true }).catch(() => {});
+        }
+
+        if (modelsUpdated) {
             chrome.storage.local.set({ models: this.models }).catch(() => {});
         }
         
@@ -2418,6 +2486,12 @@ class ChatController {
             const speedPill = document.createElement('span');
             speedPill.className = 'metric-pill metric-speed';
             speedPill.title = `Speed: ${speedVal.toFixed(1)} tokens/sec (Tokens: ${tokensVal} | Duration: ${durationVal}s)`;
+            if (typeof metrics.timeToFirstToken === 'number') {
+                speedPill.title += `\nTime to first token: ${metrics.timeToFirstToken.toFixed(1)}s (prompt processing: ${promptTokensVal} tok)`;
+                if (typeof metrics.overallSpeed === 'number') {
+                    speedPill.title += `\nOverall incl. waiting: ${metrics.overallSpeed.toFixed(1)} tokens/sec`;
+                }
+            }
             speedPill.innerHTML = `${getSpeedIconSvg()}<span>${formatSpeed(speedVal)}</span>`;
             metricsContainer.appendChild(speedPill);
 
