@@ -33,6 +33,48 @@ const PROVIDER_PRESETS = {
         webSearchSupport: false,
         webScrapingSupport: false
     },
+    'mlx-lfm': {
+        label: 'MLX - LFM 2.5 1.2B (Ultra Fast)',
+        endpoint: 'http://localhost:8080/v1/chat/completions',
+        modelRequestName: 'mlx-community/LFM2.5-1.2B-Instruct-4bit',
+        apiKeyRequired: false,
+        contextSize: 4096,
+        maxCompletionTokens: 2048,
+        promptTokenCost: 0,
+        completionTokenCost: 0,
+        thinkSupport: false,
+        visionSupport: false,
+        webSearchSupport: false,
+        webScrapingSupport: false
+    },
+    'mlx-qwen15b': {
+        label: 'MLX - Qwen 2.5 1.5B (Georgian & Fast)',
+        endpoint: 'http://localhost:8080/v1/chat/completions',
+        modelRequestName: 'mlx-community/Qwen2.5-1.5B-Instruct-4bit',
+        apiKeyRequired: false,
+        contextSize: 4096,
+        maxCompletionTokens: 2048,
+        promptTokenCost: 0,
+        completionTokenCost: 0,
+        thinkSupport: false,
+        visionSupport: false,
+        webSearchSupport: false,
+        webScrapingSupport: false
+    },
+    'mlx-llama3b': {
+        label: 'MLX - Llama 3.2 3B (Smart & Balanced)',
+        endpoint: 'http://localhost:8080/v1/chat/completions',
+        modelRequestName: 'mlx-community/Llama-3.2-3B-Instruct-4bit',
+        apiKeyRequired: false,
+        contextSize: 4096,
+        maxCompletionTokens: 2048,
+        promptTokenCost: 0,
+        completionTokenCost: 0,
+        thinkSupport: false,
+        visionSupport: false,
+        webSearchSupport: false,
+        webScrapingSupport: false
+    },
     'lm-studio': {
         label: 'LM Studio - Local',
         endpoint: 'http://localhost:1235/v1/chat/completions',
@@ -260,7 +302,14 @@ function updateApiKeyRequirements(endpointUrl) {
 // Load and display models
 async function loadModels() {
     try {
-        const result = await chrome.storage.local.get(['models', 'mlxModelInitialized', 'mlxInstructModelInitialized']);
+        const result = await chrome.storage.local.get([
+            'models', 
+            'mlxModelInitialized', 
+            'mlxInstructModelInitialized',
+            'mlxLfmInitialized',
+            'mlxQwen15bInitialized',
+            'mlxLlama3bInitialized'
+        ]);
         let modelsList = result.models || [];
 
         // Remove duplicate models to ensure data integrity
@@ -333,6 +382,96 @@ async function loadModels() {
                 });
             }
             await chrome.storage.local.set({ mlxInstructModelInitialized: true });
+        }
+
+        // Initialize MLX LFM 2.5 1.2B (Ultra Fast) if not present
+        if (!result.mlxLfmInitialized) {
+            const hasLfm = modelsList.some(m => m.id === 'mlx-lfm2.5-1.2b-instruct' || m.modelRequestName === 'mlx-community/LFM2.5-1.2B-Instruct-4bit');
+            if (!hasLfm) {
+                modelsList.push({
+                    id: 'mlx-lfm2.5-1.2b-instruct',
+                    label: 'MLX - LFM 2.5 1.2B (Ultra Fast)',
+                    modelRequestName: 'mlx-community/LFM2.5-1.2B-Instruct-4bit',
+                    serverEndpoint: 'http://localhost:8080/v1/chat/completions',
+                    apiKey: '',
+                    contextSize: 4096,
+                    maxCompletionTokens: 2048,
+                    promptTokenCost: 0,
+                    completionTokenCost: 0,
+                    temperature: 0.7,
+                    topP: 0.9,
+                    topK: 40,
+                    systemPrompt: 'You are a helpful assistant.',
+                    visionSupport: false,
+                    thinkSupport: false,
+                    webSearchSupport: false,
+                    webScrapingSupport: false,
+                    webSearchPrice: 10,
+                    webScrapingPrice: 10,
+                    isDefault: false
+                });
+            }
+            await chrome.storage.local.set({ mlxLfmInitialized: true });
+        }
+
+        // Initialize MLX Qwen 2.5 1.5B (Georgian & Fast) if not present
+        if (!result.mlxQwen15bInitialized) {
+            const hasQwen15 = modelsList.some(m => m.id === 'mlx-qwen2.5-1.5b-instruct' || m.modelRequestName === 'mlx-community/Qwen2.5-1.5B-Instruct-4bit');
+            if (!hasQwen15) {
+                modelsList.push({
+                    id: 'mlx-qwen2.5-1.5b-instruct',
+                    label: 'MLX - Qwen 2.5 1.5B (Georgian & Fast)',
+                    modelRequestName: 'mlx-community/Qwen2.5-1.5B-Instruct-4bit',
+                    serverEndpoint: 'http://localhost:8080/v1/chat/completions',
+                    apiKey: '',
+                    contextSize: 4096,
+                    maxCompletionTokens: 2048,
+                    promptTokenCost: 0,
+                    completionTokenCost: 0,
+                    temperature: 0.7,
+                    topP: 0.9,
+                    topK: 40,
+                    systemPrompt: 'You are a helpful assistant.',
+                    visionSupport: false,
+                    thinkSupport: false,
+                    webSearchSupport: false,
+                    webScrapingSupport: false,
+                    webSearchPrice: 10,
+                    webScrapingPrice: 10,
+                    isDefault: false
+                });
+            }
+            await chrome.storage.local.set({ mlxQwen15bInitialized: true });
+        }
+
+        // Initialize MLX Llama 3.2 3B (Smart & Balanced) if not present
+        if (!result.mlxLlama3bInitialized) {
+            const hasLlama3 = modelsList.some(m => m.id === 'mlx-llama3.2-3b-instruct' || m.modelRequestName === 'mlx-community/Llama-3.2-3B-Instruct-4bit');
+            if (!hasLlama3) {
+                modelsList.push({
+                    id: 'mlx-llama3.2-3b-instruct',
+                    label: 'MLX - Llama 3.2 3B (Smart & Balanced)',
+                    modelRequestName: 'mlx-community/Llama-3.2-3B-Instruct-4bit',
+                    serverEndpoint: 'http://localhost:8080/v1/chat/completions',
+                    apiKey: '',
+                    contextSize: 4096,
+                    maxCompletionTokens: 2048,
+                    promptTokenCost: 0,
+                    completionTokenCost: 0,
+                    temperature: 0.7,
+                    topP: 0.9,
+                    topK: 40,
+                    systemPrompt: 'You are a helpful assistant.',
+                    visionSupport: false,
+                    thinkSupport: false,
+                    webSearchSupport: false,
+                    webScrapingSupport: false,
+                    webSearchPrice: 10,
+                    webScrapingPrice: 10,
+                    isDefault: false
+                });
+            }
+            await chrome.storage.local.set({ mlxLlama3bInitialized: true });
         }
 
         // Auto-heal existing stored models on port 8080 with safe memory limits for 8 GB M1

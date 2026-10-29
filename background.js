@@ -316,6 +316,120 @@ chrome.runtime.onInstalled.addListener(async (details) => {
         console.warn("Could not check/initialize MLX Instruct model:", e);
     }
 
+    // Initialize MLX LFM 2.5 1.2B (Ultra Fast)
+    try {
+        const { models, mlxLfmInitialized } = await chrome.storage.local.get(['models', 'mlxLfmInitialized']);
+        if (!mlxLfmInitialized) {
+            const currentModels = Array.isArray(models) ? [...models] : [];
+            const hasLfm = currentModels.some(m => m.id === 'mlx-lfm2.5-1.2b-instruct' || m.modelRequestName === 'mlx-community/LFM2.5-1.2B-Instruct-4bit');
+            if (!hasLfm) {
+                currentModels.push({
+                    id: 'mlx-lfm2.5-1.2b-instruct',
+                    label: 'MLX - LFM 2.5 1.2B (Ultra Fast)',
+                    modelRequestName: 'mlx-community/LFM2.5-1.2B-Instruct-4bit',
+                    serverEndpoint: 'http://localhost:8080/v1/chat/completions',
+                    apiKey: '',
+                    contextSize: 4096,
+                    maxCompletionTokens: 2048,
+                    promptTokenCost: 0,
+                    completionTokenCost: 0,
+                    temperature: 0.7,
+                    topP: 0.9,
+                    topK: 40,
+                    systemPrompt: 'You are a helpful assistant.',
+                    visionSupport: false,
+                    thinkSupport: false,
+                    webSearchSupport: false,
+                    webScrapingSupport: false,
+                    webSearchPrice: 10,
+                    webScrapingPrice: 10,
+                    isDefault: false
+                });
+                await chrome.storage.local.set({ models: currentModels, mlxLfmInitialized: true });
+            } else {
+                await chrome.storage.local.set({ mlxLfmInitialized: true });
+            }
+        }
+    } catch (e) {
+        console.warn("Could not initialize MLX LFM model:", e);
+    }
+
+    // Initialize MLX Qwen 2.5 1.5B (Georgian & Fast)
+    try {
+        const { models, mlxQwen15bInitialized } = await chrome.storage.local.get(['models', 'mlxQwen15bInitialized']);
+        if (!mlxQwen15bInitialized) {
+            const currentModels = Array.isArray(models) ? [...models] : [];
+            const hasQwen15 = currentModels.some(m => m.id === 'mlx-qwen2.5-1.5b-instruct' || m.modelRequestName === 'mlx-community/Qwen2.5-1.5B-Instruct-4bit');
+            if (!hasQwen15) {
+                currentModels.push({
+                    id: 'mlx-qwen2.5-1.5b-instruct',
+                    label: 'MLX - Qwen 2.5 1.5B (Georgian & Fast)',
+                    modelRequestName: 'mlx-community/Qwen2.5-1.5B-Instruct-4bit',
+                    serverEndpoint: 'http://localhost:8080/v1/chat/completions',
+                    apiKey: '',
+                    contextSize: 4096,
+                    maxCompletionTokens: 2048,
+                    promptTokenCost: 0,
+                    completionTokenCost: 0,
+                    temperature: 0.7,
+                    topP: 0.9,
+                    topK: 40,
+                    systemPrompt: 'You are a helpful assistant.',
+                    visionSupport: false,
+                    thinkSupport: false,
+                    webSearchSupport: false,
+                    webScrapingSupport: false,
+                    webSearchPrice: 10,
+                    webScrapingPrice: 10,
+                    isDefault: false
+                });
+                await chrome.storage.local.set({ models: currentModels, mlxQwen15bInitialized: true });
+            } else {
+                await chrome.storage.local.set({ mlxQwen15bInitialized: true });
+            }
+        }
+    } catch (e) {
+        console.warn("Could not initialize MLX Qwen 1.5B model:", e);
+    }
+
+    // Initialize MLX Llama 3.2 3B (Smart & Balanced)
+    try {
+        const { models, mlxLlama3bInitialized } = await chrome.storage.local.get(['models', 'mlxLlama3bInitialized']);
+        if (!mlxLlama3bInitialized) {
+            const currentModels = Array.isArray(models) ? [...models] : [];
+            const hasLlama3 = currentModels.some(m => m.id === 'mlx-llama3.2-3b-instruct' || m.modelRequestName === 'mlx-community/Llama-3.2-3B-Instruct-4bit');
+            if (!hasLlama3) {
+                currentModels.push({
+                    id: 'mlx-llama3.2-3b-instruct',
+                    label: 'MLX - Llama 3.2 3B (Smart & Balanced)',
+                    modelRequestName: 'mlx-community/Llama-3.2-3B-Instruct-4bit',
+                    serverEndpoint: 'http://localhost:8080/v1/chat/completions',
+                    apiKey: '',
+                    contextSize: 4096,
+                    maxCompletionTokens: 2048,
+                    promptTokenCost: 0,
+                    completionTokenCost: 0,
+                    temperature: 0.7,
+                    topP: 0.9,
+                    topK: 40,
+                    systemPrompt: 'You are a helpful assistant.',
+                    visionSupport: false,
+                    thinkSupport: false,
+                    webSearchSupport: false,
+                    webScrapingSupport: false,
+                    webSearchPrice: 10,
+                    webScrapingPrice: 10,
+                    isDefault: false
+                });
+                await chrome.storage.local.set({ models: currentModels, mlxLlama3bInitialized: true });
+            } else {
+                await chrome.storage.local.set({ mlxLlama3bInitialized: true });
+            }
+        }
+    } catch (e) {
+        console.warn("Could not initialize MLX Llama 3.2 3B model:", e);
+    }
+
     // Safety tuning for Apple Silicon 8 GB Macs: cap MLX contextSize to 4096 and maxCompletionTokens to 2048
     // to prevent Metal out-of-memory (kIOGPUCommandBufferCallbackErrorOutOfMemory) crashes.
     try {
