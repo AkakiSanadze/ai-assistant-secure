@@ -1,10 +1,12 @@
 #!/bin/zsh
 # Starts the MLX server for AI Assistant on Apple Silicon Mac.
-# Optimized for 8 GB M1: limits Metal GPU buffers and concurrency to prevent OOM/watchdog crashes.
+# Optimized for 8 GB M1: limits Metal GPU buffer cache to prevent OOM/watchdog crashes.
 #
 # Usage:  ./start-mlx-server.sh instruct   (fast instruct model - no thinking lag)
 #         ./start-mlx-server.sh thinking   (reasoning/thinking model)
 #         ./start-mlx-server.sh            (default: thinking model)
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
 
 if [[ "$1" == "instruct" || "$1" == "fast" ]]; then
   MODEL="mlx-community/Qwen3-4B-Instruct-2507-4bit"
@@ -18,18 +20,16 @@ MODEL="${MODEL:-mlx-community/Qwen3-4B-Thinking-2507-4bit}"
 PORT="${PORT:-8080}"
 URL="http://127.0.0.1:${PORT}"
 
-# Metal memory safety limits for 8 GB Apple Silicon M1
-export MLX_MAX_MB_PER_BUFFER=256
-export MLX_MAX_OPS_PER_BUFFER=100
-
 # Stop any previous server on this port
 lsof -ti tcp:${PORT} | xargs kill 2>/dev/null && sleep 1
 
 echo "▶ Starting MLX server: ${MODEL} on port ${PORT}"
-mlx_lm.server \
+
+# Run via memory-safe MLX runner (prevents OOM on 8 GB M1 Macs)
+python3 "${DIR}/mlx_server_runner.py" \
   --model "${MODEL}" \
   --port "${PORT}" \
-  --max-tokens 4096 \
+  --max-tokens 2048 \
   --prompt-concurrency 1 \
   --decode-concurrency 1 \
   --log-level WARNING &

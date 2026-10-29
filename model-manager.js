@@ -10,8 +10,8 @@ const PROVIDER_PRESETS = {
         endpoint: 'http://localhost:8080/v1/chat/completions',
         modelRequestName: 'mlx-community/Qwen3-4B-Thinking-2507-4bit',
         apiKeyRequired: false,
-        contextSize: 8192,
-        maxCompletionTokens: 4096,
+        contextSize: 4096,
+        maxCompletionTokens: 2048,
         promptTokenCost: 0,
         completionTokenCost: 0,
         thinkSupport: true,
@@ -24,8 +24,8 @@ const PROVIDER_PRESETS = {
         endpoint: 'http://localhost:8080/v1/chat/completions',
         modelRequestName: 'mlx-community/Qwen3-4B-Instruct-2507-4bit',
         apiKeyRequired: false,
-        contextSize: 8192,
-        maxCompletionTokens: 4096,
+        contextSize: 4096,
+        maxCompletionTokens: 2048,
         promptTokenCost: 0,
         completionTokenCost: 0,
         thinkSupport: false,
@@ -285,8 +285,8 @@ async function loadModels() {
                     modelRequestName: 'mlx-community/Qwen3-4B-Thinking-2507-4bit',
                     serverEndpoint: 'http://localhost:8080/v1/chat/completions',
                     apiKey: '',
-                    contextSize: 8192,
-                    maxCompletionTokens: 4096,
+                    contextSize: 4096,
+                    maxCompletionTokens: 2048,
                     promptTokenCost: 0,
                     completionTokenCost: 0,
                     temperature: 0.7,
@@ -315,8 +315,8 @@ async function loadModels() {
                     modelRequestName: 'mlx-community/Qwen3-4B-Instruct-2507-4bit',
                     serverEndpoint: 'http://localhost:8080/v1/chat/completions',
                     apiKey: '',
-                    contextSize: 8192,
-                    maxCompletionTokens: 4096,
+                    contextSize: 4096,
+                    maxCompletionTokens: 2048,
                     promptTokenCost: 0,
                     completionTokenCost: 0,
                     temperature: 0.7,
@@ -334,6 +334,14 @@ async function loadModels() {
             }
             await chrome.storage.local.set({ mlxInstructModelInitialized: true });
         }
+
+        // Auto-heal existing stored models on port 8080 with safe memory limits for 8 GB M1
+        modelsList.forEach(m => {
+            if (m.serverEndpoint && m.serverEndpoint.includes('8080')) {
+                if (Number(m.maxCompletionTokens) > 2048) m.maxCompletionTokens = 2048;
+                if (Number(m.contextSize) > 4096) m.contextSize = 4096;
+            }
+        });
 
         // Save the cleaned list back to storage
         await chrome.storage.local.set({ models: modelsList });
