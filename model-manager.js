@@ -326,6 +326,7 @@ async function loadModels() {
             'mlxGemmaInitialized'
         ]);
         let modelsList = result.models || [];
+        const initialCount = modelsList.length;
 
         // Remove duplicate models to ensure data integrity
         modelsList = removeDuplicateModels(modelsList);
@@ -519,16 +520,10 @@ async function loadModels() {
             await chrome.storage.local.set({ mlxGemmaInitialized: true });
         }
 
-        // Auto-heal existing stored models on port 8080 with safe memory limits for 8 GB M1
-        modelsList.forEach(m => {
-            if (m.serverEndpoint && m.serverEndpoint.includes('8080')) {
-                if (Number(m.maxCompletionTokens) > 2048) m.maxCompletionTokens = 2048;
-                if (Number(m.contextSize) > 4096) m.contextSize = 4096;
-            }
-        });
-
-        // Save the cleaned list back to storage
-        await chrome.storage.local.set({ models: modelsList });
+        // Persist newly initialized preset models if any were added
+        if (modelsList.length !== initialCount) {
+            await chrome.storage.local.set({ models: modelsList });
+        }
 
         models = modelsList;
         const modelsListDiv = document.getElementById('models-list');

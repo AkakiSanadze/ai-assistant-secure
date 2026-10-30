@@ -468,29 +468,6 @@ chrome.runtime.onInstalled.addListener(async (details) => {
         console.warn("Could not initialize MLX Gemma 2 2B model:", e);
     }
 
-    // Safety tuning for Apple Silicon 8 GB Macs: cap MLX contextSize to 4096 and maxCompletionTokens to 2048
-    // to prevent Metal out-of-memory (kIOGPUCommandBufferCallbackErrorOutOfMemory) crashes.
-    try {
-        const { models, mlxSafetyTunedV2 } = await chrome.storage.local.get(['models', 'mlxSafetyTunedV2']);
-        if (!mlxSafetyTunedV2 && Array.isArray(models)) {
-            let changed = false;
-            for (const m of models) {
-                if (m.serverEndpoint && m.serverEndpoint.includes('8080')) {
-                    if (Number(m.maxCompletionTokens) > 2048) {
-                        m.maxCompletionTokens = 2048;
-                        changed = true;
-                    }
-                    if (Number(m.contextSize) > 4096) {
-                        m.contextSize = 4096;
-                        changed = true;
-                    }
-                }
-            }
-            await chrome.storage.local.set(changed ? { models, mlxSafetyTunedV2: true } : { mlxSafetyTunedV2: true });
-        }
-    } catch (e) {
-        console.warn("Could not tune MLX model safety limits:", e);
-    }
     chrome.contextMenus.create({
         id: "sendToAI",
         title: "Send selected text to AI Assistant",
@@ -1599,12 +1576,7 @@ async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScra
     };
 
     if (modelConfig.maxCompletionTokens) {
-        // Enforce safe memory limit (max 2048) for local MLX server on 8080 to prevent Metal OOM crashes
-        if (modelConfig.serverEndpoint && modelConfig.serverEndpoint.includes('8080')) {
-            apiRequestBody.max_tokens = Math.min(modelConfig.maxCompletionTokens, 2048);
-        } else {
-            apiRequestBody.max_tokens = modelConfig.maxCompletionTokens;
-        }
+        apiRequestBody.max_tokens = modelConfig.maxCompletionTokens;
     }
 
     // Include usage in streaming responses for supported providers
