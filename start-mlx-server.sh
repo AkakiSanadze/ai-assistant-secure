@@ -2,7 +2,8 @@
 # Starts the MLX server for AI Assistant on Apple Silicon Mac.
 # Optimized for 8 GB M1: limits Metal GPU buffer cache to prevent OOM/watchdog crashes.
 #
-# Usage:  ./start-mlx-server.sh lfm        (LFM 2.5 1.2B - ultra fast ~62 t/s, 660 MB)
+# Usage:  ./start-mlx-server.sh gemma       (Google Gemma 2 2B - clean writing ~45 t/s, 1.5 GB)
+#         ./start-mlx-server.sh lfm        (LFM 2.5 1.2B - ultra fast ~62 t/s, 660 MB)
 #         ./start-mlx-server.sh qwen1.5b   (Qwen 2.5 1.5B - Georgian & fast ~55 t/s)
 #         ./start-mlx-server.sh llama3b    (Llama 3.2 3B - smart & balanced ~32 t/s)
 #         ./start-mlx-server.sh instruct   (Qwen3 4B Instruct - fast 4B model)
@@ -10,7 +11,9 @@
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
-if [[ "$1" == "lfm" || "$1" == "lfm1.2b" || "$1" == "lfm2.5" || "$1" == "ultra-fast" ]]; then
+if [[ "$1" == "gemma" || "$1" == "gemma2" || "$1" == "gemma-2-2b" || "$1" == "gemma2b" ]]; then
+  MODEL="mlx-community/gemma-2-2b-it-4bit"
+elif [[ "$1" == "lfm" || "$1" == "lfm1.2b" || "$1" == "lfm2.5" || "$1" == "ultra-fast" ]]; then
   MODEL="mlx-community/LFM2.5-1.2B-Instruct-4bit"
 elif [[ "$1" == "qwen1.5" || "$1" == "qwen1.5b" || "$1" == "georgian" ]]; then
   MODEL="mlx-community/Qwen2.5-1.5B-Instruct-4bit"

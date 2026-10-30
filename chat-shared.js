@@ -866,7 +866,8 @@ class ChatController {
             'mlxInstructModelInitialized',
             'mlxLfmInitialized',
             'mlxQwen15bInitialized',
-            'mlxLlama3bInitialized'
+            'mlxLlama3bInitialized',
+            'mlxGemmaInitialized'
         ]);
         this.models = data.models || [];
 
@@ -1035,6 +1036,37 @@ class ChatController {
                 modelsUpdated = true;
             }
             chrome.storage.local.set({ mlxLlama3bInitialized: true }).catch(() => {});
+        }
+
+        // Initialize MLX Gemma 2 2B (Google DeepMind)
+        if (!data.mlxGemmaInitialized) {
+            const hasGemma = this.models.some(m => m.id === 'mlx-gemma-2-2b-it' || m.modelRequestName === 'mlx-community/gemma-2-2b-it-4bit');
+            if (!hasGemma) {
+                this.models.push({
+                    id: 'mlx-gemma-2-2b-it',
+                    label: 'MLX - Gemma 2 2B (Google DeepMind)',
+                    modelRequestName: 'mlx-community/gemma-2-2b-it-4bit',
+                    serverEndpoint: 'http://localhost:8080/v1/chat/completions',
+                    apiKey: '',
+                    contextSize: 4096,
+                    maxCompletionTokens: 2048,
+                    promptTokenCost: 0,
+                    completionTokenCost: 0,
+                    temperature: 0.7,
+                    topP: 0.9,
+                    topK: 40,
+                    systemPrompt: 'You are a helpful assistant.',
+                    visionSupport: false,
+                    thinkSupport: false,
+                    webSearchSupport: false,
+                    webScrapingSupport: false,
+                    webSearchPrice: 10,
+                    webScrapingPrice: 10,
+                    isDefault: false
+                });
+                modelsUpdated = true;
+            }
+            chrome.storage.local.set({ mlxGemmaInitialized: true }).catch(() => {});
         }
 
         if (modelsUpdated) {

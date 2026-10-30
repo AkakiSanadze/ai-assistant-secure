@@ -430,6 +430,44 @@ chrome.runtime.onInstalled.addListener(async (details) => {
         console.warn("Could not initialize MLX Llama 3.2 3B model:", e);
     }
 
+    // Initialize MLX Gemma 2 2B (Google DeepMind)
+    try {
+        const { models, mlxGemmaInitialized } = await chrome.storage.local.get(['models', 'mlxGemmaInitialized']);
+        if (!mlxGemmaInitialized) {
+            const currentModels = Array.isArray(models) ? [...models] : [];
+            const hasGemma = currentModels.some(m => m.id === 'mlx-gemma-2-2b-it' || m.modelRequestName === 'mlx-community/gemma-2-2b-it-4bit');
+            if (!hasGemma) {
+                currentModels.push({
+                    id: 'mlx-gemma-2-2b-it',
+                    label: 'MLX - Gemma 2 2B (Google DeepMind)',
+                    modelRequestName: 'mlx-community/gemma-2-2b-it-4bit',
+                    serverEndpoint: 'http://localhost:8080/v1/chat/completions',
+                    apiKey: '',
+                    contextSize: 4096,
+                    maxCompletionTokens: 2048,
+                    promptTokenCost: 0,
+                    completionTokenCost: 0,
+                    temperature: 0.7,
+                    topP: 0.9,
+                    topK: 40,
+                    systemPrompt: 'You are a helpful assistant.',
+                    visionSupport: false,
+                    thinkSupport: false,
+                    webSearchSupport: false,
+                    webScrapingSupport: false,
+                    webSearchPrice: 10,
+                    webScrapingPrice: 10,
+                    isDefault: false
+                });
+                await chrome.storage.local.set({ models: currentModels, mlxGemmaInitialized: true });
+            } else {
+                await chrome.storage.local.set({ mlxGemmaInitialized: true });
+            }
+        }
+    } catch (e) {
+        console.warn("Could not initialize MLX Gemma 2 2B model:", e);
+    }
+
     // Safety tuning for Apple Silicon 8 GB Macs: cap MLX contextSize to 4096 and maxCompletionTokens to 2048
     // to prevent Metal out-of-memory (kIOGPUCommandBufferCallbackErrorOutOfMemory) crashes.
     try {

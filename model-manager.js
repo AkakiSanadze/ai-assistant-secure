@@ -75,6 +75,20 @@ const PROVIDER_PRESETS = {
         webSearchSupport: false,
         webScrapingSupport: false
     },
+    'mlx-gemma': {
+        label: 'MLX - Gemma 2 2B (Google DeepMind)',
+        endpoint: 'http://localhost:8080/v1/chat/completions',
+        modelRequestName: 'mlx-community/gemma-2-2b-it-4bit',
+        apiKeyRequired: false,
+        contextSize: 4096,
+        maxCompletionTokens: 2048,
+        promptTokenCost: 0,
+        completionTokenCost: 0,
+        thinkSupport: false,
+        visionSupport: false,
+        webSearchSupport: false,
+        webScrapingSupport: false
+    },
     'lm-studio': {
         label: 'LM Studio - Local',
         endpoint: 'http://localhost:1235/v1/chat/completions',
@@ -308,7 +322,8 @@ async function loadModels() {
             'mlxInstructModelInitialized',
             'mlxLfmInitialized',
             'mlxQwen15bInitialized',
-            'mlxLlama3bInitialized'
+            'mlxLlama3bInitialized',
+            'mlxGemmaInitialized'
         ]);
         let modelsList = result.models || [];
 
@@ -472,6 +487,36 @@ async function loadModels() {
                 });
             }
             await chrome.storage.local.set({ mlxLlama3bInitialized: true });
+        }
+
+        // Initialize MLX Gemma 2 2B (Google DeepMind) if not present
+        if (!result.mlxGemmaInitialized) {
+            const hasGemma = modelsList.some(m => m.id === 'mlx-gemma-2-2b-it' || m.modelRequestName === 'mlx-community/gemma-2-2b-it-4bit');
+            if (!hasGemma) {
+                modelsList.push({
+                    id: 'mlx-gemma-2-2b-it',
+                    label: 'MLX - Gemma 2 2B (Google DeepMind)',
+                    modelRequestName: 'mlx-community/gemma-2-2b-it-4bit',
+                    serverEndpoint: 'http://localhost:8080/v1/chat/completions',
+                    apiKey: '',
+                    contextSize: 4096,
+                    maxCompletionTokens: 2048,
+                    promptTokenCost: 0,
+                    completionTokenCost: 0,
+                    temperature: 0.7,
+                    topP: 0.9,
+                    topK: 40,
+                    systemPrompt: 'You are a helpful assistant.',
+                    visionSupport: false,
+                    thinkSupport: false,
+                    webSearchSupport: false,
+                    webScrapingSupport: false,
+                    webSearchPrice: 10,
+                    webScrapingPrice: 10,
+                    isDefault: false
+                });
+            }
+            await chrome.storage.local.set({ mlxGemmaInitialized: true });
         }
 
         // Auto-heal existing stored models on port 8080 with safe memory limits for 8 GB M1
