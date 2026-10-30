@@ -40,9 +40,38 @@ export async function callLlmApi(modelConfig, messages, options = {}) {
     }
 
     const isStreaming = options.stream !== false; // default true
+
+    // Adapt messages for Gemma (which forbids 'system' role in its tokenizer chat template)
+    let processedMessages = messages;
+    const modelName = (modelConfig?.modelRequestName || modelConfig?.id || '').toLowerCase();
+    if (modelName.includes('gemma') && Array.isArray(messages)) {
+        let systemPromptText = '';
+        const nonSystem = [];
+        for (const msg of messages) {
+            if (msg.role === 'system') {
+                const text = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
+                systemPromptText += (systemPromptText ? '\n\n' : '') + text;
+            } else {
+                nonSystem.push({ ...msg });
+            }
+        }
+        if (systemPromptText) {
+            if (nonSystem.length > 0 && nonSystem[0].role === 'user') {
+                if (typeof nonSystem[0].content === 'string') {
+                    nonSystem[0].content = `${systemPromptText}\n\n${nonSystem[0].content}`;
+                } else if (Array.isArray(nonSystem[0].content)) {
+                    nonSystem[0].content = [{ type: 'text', text: `${systemPromptText}\n\n` }, ...nonSystem[0].content];
+                }
+            } else {
+                nonSystem.unshift({ role: 'user', content: systemPromptText });
+            }
+        }
+        processedMessages = nonSystem;
+    }
+
     const apiRequestBody = {
         model: modelConfig.modelRequestName,
-        messages: messages,
+        messages: processedMessages,
         stream: isStreaming
     };
 

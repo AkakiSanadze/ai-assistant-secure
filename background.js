@@ -1494,6 +1494,51 @@ async function handleTestModelEndpoint({ endpoint, modelName, apiKey }) {
     }
 }
 
+/**
+ * Sanitizes messages for models with strict chat template requirements.
+ * E.g., Google Gemma does not support the 'system' role and throws 'System role not supported' (HTTP 404).
+ * This function cleanly prepends system instructions into the first user message.
+ */
+function sanitizeMessagesForModel(messages, modelConfig) {
+    if (!Array.isArray(messages) || messages.length === 0) return messages;
+
+    const modelName = (modelConfig?.modelRequestName || modelConfig?.id || '').toLowerCase();
+    const isGemma = modelName.includes('gemma');
+
+    if (isGemma) {
+        let systemPromptText = '';
+        const nonSystemMessages = [];
+
+        for (const msg of messages) {
+            if (msg.role === 'system') {
+                const text = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
+                systemPromptText += (systemPromptText ? '\n\n' : '') + text;
+            } else {
+                nonSystemMessages.push({ ...msg });
+            }
+        }
+
+        if (systemPromptText) {
+            if (nonSystemMessages.length > 0 && nonSystemMessages[0].role === 'user') {
+                if (typeof nonSystemMessages[0].content === 'string') {
+                    nonSystemMessages[0].content = `${systemPromptText}\n\n${nonSystemMessages[0].content}`;
+                } else if (Array.isArray(nonSystemMessages[0].content)) {
+                    nonSystemMessages[0].content = [
+                        { type: 'text', text: `${systemPromptText}\n\n` },
+                        ...nonSystemMessages[0].content
+                    ];
+                }
+            } else {
+                nonSystemMessages.unshift({ role: 'user', content: systemPromptText });
+            }
+        }
+
+        return nonSystemMessages;
+    }
+
+    return messages;
+}
+
 async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScraping, isStreaming = true) {
     // Check rate limits first (if enabled)
     if (rateLimiterManager) {
@@ -1545,9 +1590,11 @@ async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScra
         return { success: false, error: 'API key is required for cloud models.' };
     }
 
+    const processedMessages = sanitizeMessagesForModel(messages, modelConfig);
+
     const apiRequestBody = {
         model: modelConfig.modelRequestName,
-        messages: messages,
+        messages: processedMessages,
         stream: isStreaming
     };
 
