@@ -13,6 +13,10 @@ import { registerStream, getStream, cancelStream } from './src/services/stream-s
 import { callLlmApi } from './src/services/llm-provider.js';
 import { AGENT_SYSTEM_PROMPT, parseToolAction, executeTool, BROWSER_TOOLS, runAgentTask } from './src/agent/agent-engine.js';
 
+const debugLog = (...args) => {
+    if (self.Config?.DEBUG) console.log(...args);
+};
+
 // Initialize rate limiter manager
 let rateLimiterManager;
 
@@ -43,9 +47,9 @@ async function loadSecuritySettings() {
         rateLimiterManager.setLimiter('web_search', websearch, 60000);
         rateLimiterManager.setLimiter('tts', tts, 60000);
 
-        console.log(`⚡ Rate limiting enabled: API ${apiCalls}/min, Global ${global}/hr, Search ${websearch}/min, TTS ${tts}/min`);
+        debugLog(`⚡ Rate limiting enabled: API ${apiCalls}/min, Global ${global}/hr, Search ${websearch}/min, TTS ${tts}/min`);
     } else {
-        console.log('⚡ Rate limiting disabled');
+        debugLog('⚡ Rate limiting disabled');
         rateLimiterManager = null;
     }
 }
@@ -114,7 +118,7 @@ async function extractPdfText(url, tabId) {
             if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
             arrayBuffer = await response.arrayBuffer();
         } catch (fetchError) {
-            console.log("Direct fetch failed, trying injection fallback for local file...", fetchError);
+            debugLog("Direct fetch failed, trying injection fallback for local file...", fetchError);
             // Fallback: Inject script to fetch data (useful for file:// if direct fetch behaves oddly)
             if (url.startsWith('file://')) {
                 const injectionResults = await chrome.scripting.executeScript({
@@ -217,22 +221,22 @@ chrome.runtime.onInstalled.addListener(async (details) => {
             if (chrome.runtime.lastError) {
                 console.error('Error removing masterPassword:', chrome.runtime.lastError);
             } else {
-                console.log('Old masterPassword removed from storage.');
+                debugLog('Old masterPassword removed from storage.');
             }
         });
     }
 
-    console.log("Extension installed or updated.");
+    debugLog("Extension installed or updated.");
     try {
         const stored = await chrome.storage.local.get('ttsModels');
         if (!stored.ttsModels || stored.ttsModels.length === 0) {
             await chrome.storage.local.set({ ttsModels: getDefaultSmartReaderModels() });
-            console.log("Default Smart Reader Pro TTS models initialized.");
+            debugLog("Default Smart Reader Pro TTS models initialized.");
         } else if (!stored.ttsModels.some(m => m.id === 'srp_auto' || (m.defaultVoice === 'auto' && m.provider === 'smart-reader-pro'))) {
             const autoModel = getDefaultSmartReaderModels()[0];
             const updated = [autoModel, ...stored.ttsModels];
             await chrome.storage.local.set({ ttsModels: updated });
-            console.log("Smart Reader Pro Auto TTS model added on update.");
+            debugLog("Smart Reader Pro Auto TTS model added on update.");
         }
     } catch (e) {
         console.warn("Could not check/initialize default TTS models:", e);
@@ -268,7 +272,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
                 };
                 currentModels.push(defaultMlx);
                 await chrome.storage.local.set({ models: currentModels, mlxModelInitialized: true });
-                console.log("MLX Qwen3-4B-Thinking default model initialized.");
+                debugLog("MLX Qwen3-4B-Thinking default model initialized.");
             } else {
                 await chrome.storage.local.set({ mlxModelInitialized: true });
             }
@@ -307,7 +311,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
                 };
                 currentModels.push(defaultMlxInstruct);
                 await chrome.storage.local.set({ models: currentModels, mlxInstructModelInitialized: true });
-                console.log("MLX Qwen3-4B-Instruct default model initialized.");
+                debugLog("MLX Qwen3-4B-Instruct default model initialized.");
             } else {
                 await chrome.storage.local.set({ mlxInstructModelInitialized: true });
             }
@@ -530,11 +534,11 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 // Open side panel on action click
 chrome.action.onClicked.addListener(async (tab) => {
     if (tab && typeof tab.id !== 'undefined' && typeof tab.windowId !== 'undefined') {
-        console.log(`Action clicked for tab ${tab.id}`);
+        debugLog(`Action clicked for tab ${tab.id}`);
         try {
             // DO NOT call configureSidePanelForTab here to avoid losing user gesture context
             await chrome.sidePanel.open({ windowId: tab.windowId });
-            console.log(`Side panel open requested for window ${tab.windowId}`);
+            debugLog(`Side panel open requested for window ${tab.windowId}`);
         } catch (error) {
             console.error(`Error trying to open side panel on action click (tab: ${tab.id}):`, error.message);
         }
@@ -940,10 +944,10 @@ async function handleStopStreaming(payload) {
         const metrics = await finalizeAndLogStream(streamId);
 
         try {
-            console.log(`[BACKGROUND_SCRIPT] Attempting to cancel stream for streamId: ${streamId}`);
+            debugLog(`[BACKGROUND_SCRIPT] Attempting to cancel stream for streamId: ${streamId}`);
             if (reader && typeof reader.cancel === 'function') {
                 await reader.cancel();
-                console.log(`[BACKGROUND_SCRIPT] Stream cancelled for streamId: ${streamId}`);
+                debugLog(`[BACKGROUND_SCRIPT] Stream cancelled for streamId: ${streamId}`);
             }
         } catch (error) {
             console.warn(`[BACKGROUND_SCRIPT] Error cancelling stream for streamId ${streamId}:`, error);
@@ -970,7 +974,7 @@ async function healModelEndpoint(modelId, newEndpoint) {
             }
             if (changed) {
                 await chrome.storage.local.set({ models });
-                console.log(`[BACKGROUND_SCRIPT] Healed model ${modelId} endpoint to ${newEndpoint}`);
+                debugLog(`[BACKGROUND_SCRIPT] Healed model ${modelId} endpoint to ${newEndpoint}`);
             }
         }
     } catch (_) {}
@@ -993,7 +997,7 @@ async function saveChatHistory(chatData) {
             // Move the updated chat to the top of the history
             const updatedChat = chatHistory.splice(chatIndex, 1)[0];
             chatHistory.unshift(updatedChat);
-            console.log('Chat history updated:', existingChatId);
+            debugLog('Chat history updated:', existingChatId);
         } else {
             // Create new chat
             const randomBytes = new Uint8Array(8);
@@ -1007,7 +1011,7 @@ async function saveChatHistory(chatData) {
                 messages: messages,
             };
             chatHistory.unshift(newChat);
-            console.log('New chat history saved:', existingChatId);
+            debugLog('New chat history saved:', existingChatId);
         }
 
         // Trim oldest chats to enforce the size limit
@@ -1026,7 +1030,7 @@ async function saveChatHistory(chatData) {
 async function handleSendChatMessage(payload) {
     const { modelId, userPrompt, shouldAnalyzePageContent, tabId, tabUrl, conversationHistory, enableWebSearch, enableWebScraping, isCouncilSession } = payload;
 
-    console.log('[BACKGROUND_SCRIPT] handleSendChatMessage received payload:', payload);
+    debugLog('[BACKGROUND_SCRIPT] handleSendChatMessage received payload:', payload);
 
     if (isCouncilSession) {
         return await handleCouncilSession(payload);
@@ -1039,8 +1043,8 @@ async function handleSendChatMessage(payload) {
 
     const storageResult = await chrome.storage.local.get(['models', 'enableSuggestedQuestions']);
     const allModels = storageResult.models || [];
-    console.log('[BACKGROUND_SCRIPT] All models from local storage:', allModels);
-    console.log(`[BACKGROUND_SCRIPT] Searching for modelId: ${modelId}`);
+    debugLog('[BACKGROUND_SCRIPT] All models from local storage:', allModels);
+    debugLog(`[BACKGROUND_SCRIPT] Searching for modelId: ${modelId}`);
 
     let selectedModel = allModels.find(m => m.id === modelId);
 
@@ -1056,7 +1060,7 @@ async function handleSendChatMessage(payload) {
         return { success: false, error: 'No AI models found. Please configure a model in Settings.' };
     }
 
-    console.log(`[BACKGROUND_SCRIPT] Selected model: ${selectedModel.label}, thinkSupport: ${selectedModel.thinkSupport}, modelRequestName: ${selectedModel.modelRequestName}`);
+    debugLog(`[BACKGROUND_SCRIPT] Selected model: ${selectedModel.label}, thinkSupport: ${selectedModel.thinkSupport}, modelRequestName: ${selectedModel.modelRequestName}`);
 
     const isLocal = isLocalEndpoint(selectedModel.serverEndpoint);
     if (!selectedModel.serverEndpoint || (!isLocal && !selectedModel.apiKey)) {
@@ -1169,7 +1173,7 @@ If you need to think through a complex problem, please do so by wrapping your th
         );
 
         if (!hasNativeSearch) {
-            console.log('[BACKGROUND_SCRIPT] Performing Universal Web Search RAG for:', userPrompt);
+            debugLog('[BACKGROUND_SCRIPT] Performing Universal Web Search RAG for:', userPrompt);
             try {
                 const searchRes = await searchWeb(userPrompt, 4);
                 if (searchRes && searchRes.success && Array.isArray(searchRes.results) && searchRes.results.length > 0) {
@@ -1634,7 +1638,7 @@ async function makeApiCall(modelConfig, messages, enableWebSearch, enableWebScra
                 const counterpart = getCounterpartLocalPortUrl(targetEndpoint);
                 if (counterpart) {
                     try {
-                        console.log(`[BACKGROUND_SCRIPT] Connecting to ${targetEndpoint} failed, attempting counterpart ${counterpart.altUrl}...`);
+                        debugLog(`[BACKGROUND_SCRIPT] Connecting to ${targetEndpoint} failed, attempting counterpart ${counterpart.altUrl}...`);
                         response = await fetch(counterpart.altUrl, {
                             method: 'POST',
                             headers: headers,
@@ -1792,7 +1796,7 @@ async function handleRegenerateAssistantResponse(payload) {
         enableWebSearch
     } = payload;
 
-    console.log('[BACKGROUND_SCRIPT] handleRegenerateAssistantResponse received payload:', payload);
+    debugLog('[BACKGROUND_SCRIPT] handleRegenerateAssistantResponse received payload:', payload);
 
     if (!modelId || !originalUserPrompt) {
         console.error('[BACKGROUND_SCRIPT] Missing modelId or originalUserPrompt for regeneration');
@@ -1801,8 +1805,8 @@ async function handleRegenerateAssistantResponse(payload) {
 
     const storageResult = await chrome.storage.local.get(['models', 'enableSuggestedQuestions']);
     const allModels = storageResult.models || [];
-    console.log('[BACKGROUND_SCRIPT] All models from local storage (for regen):', allModels);
-    console.log(`[BACKGROUND_SCRIPT] Searching for modelId (for regen): ${modelId}`);
+    debugLog('[BACKGROUND_SCRIPT] All models from local storage (for regen):', allModels);
+    debugLog(`[BACKGROUND_SCRIPT] Searching for modelId (for regen): ${modelId}`);
 
     let selectedModel = allModels.find(m => m.id === modelId);
 
@@ -1822,7 +1826,7 @@ async function handleRegenerateAssistantResponse(payload) {
         return { success: false, error: `Model configuration incomplete for ${selectedModel.label} during regeneration. Missing endpoint or API key.` };
     }
 
-    console.log(`[BACKGROUND_SCRIPT] Regenerating response for model: ${selectedModel.label}, User Prompt: \"${originalUserPrompt.substring(0, 50)}...\"`);
+    debugLog(`[BACKGROUND_SCRIPT] Regenerating response for model: ${selectedModel.label}, User Prompt: \"${originalUserPrompt.substring(0, 50)}...\"`);
 
     let messagesForAPI = [];
     let systemPromptContent = selectedModel.systemPrompt || "You are a helpful assistant.";
@@ -1866,7 +1870,7 @@ If you need to think through a complex problem, please do so by wrapping your th
 
         try {
             if (isPdf) {
-                console.log("ANALYZE_PAGE (Regen): PDF detected. Attempting text extraction.");
+                debugLog("ANALYZE_PAGE (Regen): PDF detected. Attempting text extraction.");
                 pageContentToAnalyze = await extractPdfText(tabUrlForRegen, tabIdForRegen);
             } else if (isYouTubeVideoPage) {
                 // Extract transcript directly in the background service worker
@@ -2646,7 +2650,7 @@ async function generateSpeech(modelConfig, text, voice = 'auto', model = 'tts-ko
         streaming: false
     };
 
-    console.log('TTS Request Body:', apiRequestBody);
+    debugLog('TTS Request Body:', apiRequestBody);
 
     const endpoint = modelConfig.serverEndpoint.includes('/v1/audio/speech') ? modelConfig.serverEndpoint : modelConfig.serverEndpoint + '/v1/audio/speech';
 
@@ -2664,8 +2668,8 @@ async function generateSpeech(modelConfig, text, voice = 'auto', model = 'tts-ko
         if (response.ok) {
             const audioBlob = await response.blob();
             const contentType = response.headers.get('Content-Type') || 'audio/mp3';
-            console.log('TTS Response Content-Type:', contentType);
-            console.log('Audio Blob Size:', audioBlob.size);
+            debugLog('TTS Response Content-Type:', contentType);
+            debugLog('Audio Blob Size:', audioBlob.size);
 
             // Log activity
             const endTime = Date.now();
@@ -3114,7 +3118,7 @@ async function consumeStream(streamObj) {
 async function handleCouncilSession(payload) {
     const { councilMembers, councilChairman, userPrompt, enableWebSearch, enableWebScraping, shouldAnalyzePageContent, tabId, tabUrl, conversationHistory } = payload;
 
-    console.log('[BACKGROUND_SCRIPT] Starting Council Session', { members: councilMembers, chairman: councilChairman });
+    debugLog('[BACKGROUND_SCRIPT] Starting Council Session', { members: councilMembers, chairman: councilChairman });
 
     const storageResult = await chrome.storage.local.get('models');
     const allModels = storageResult.models || [];

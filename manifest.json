@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AI Assistant",
-  "version": "2.11.2",
+  "version": "2.11.3",
   "description": "Connect to OpenAI-compatible AI models directly in your browser.",
   "permissions": [
     "storage",
@@ -15,24 +15,13 @@
     "offscreen"
   ],
   "host_permissions": [
-    "https://api.venice.ai/*",
-    "https://api.openai.com/*",
-    "https://api.anthropic.com/*",
-    "https://openrouter.ai/*",
-    "https://www.youtube.com/*",
     "http://116.203.146.96:11434/*",
-    "http://localhost:11434/*",
-    "http://127.0.0.1:11434/*",
-    "http://localhost:1234/*",
-    "http://127.0.0.1:1234/*",
-    "http://localhost:1235/*",
-    "http://127.0.0.1:1235/*",
     "http://localhost/*",
     "http://127.0.0.1/*",
     "https://*/*"
   ],
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; connect-src 'self' https://* http://localhost:11434 http://127.0.0.1:11434 http://116.203.146.96:11434 http://localhost:1234 http://127.0.0.1:1234 http://localhost:1235 http://127.0.0.1:1235 http://localhost:* http://127.0.0.1:*; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'"
+    "extension_pages": "default-src 'self'; script-src 'self'; connect-src 'self' https://* http://116.203.146.96:11434 http://localhost:* http://127.0.0.1:*; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'"
   },
   "action": {
     "default_title": "AI Assistant",
@@ -63,29 +52,6 @@
       ],
       "matches": [
         "<all_urls>"
-      ]
-    },
-    {
-      "resources": [
-        "history.html",
-        "style.css",
-        "password-validator.js",
-        "input-validator.js",
-        "rate-limiter.js",
-        "debate.html",
-        "debate-controller.js",
-        "debate-ui.js",
-        "debate-prompts.js",
-        "debate-config.js",
-        "debate-storage.js",
-        "styles/debate.css",
-        "styles/sota-ui.css",
-        "src/ui/command-palette.js",
-        "src/ui/markdown-renderer.js",
-        "src/ui/slash-menu.js"
-      ],
-      "matches": [
-        "chrome-extension://*/*"
       ]
     }
   ]

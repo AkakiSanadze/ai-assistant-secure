@@ -1,10 +1,13 @@
 /**
  * config.js — Application-wide named constants.
- * Loaded via importScripts() in the service worker.
+ * Loaded as an ES module side-effect import in the service worker (background.js).
  * Eliminates magic numbers scattered throughout the codebase.
  */
 
 const Config = {
+    // ── Diagnostics ──────────────────────────────────────────────────────────────
+    DEBUG: false,                       // Enable verbose service-worker debug logging
+
     // ── Crypto ──────────────────────────────────────────────────────────────────
     PBKDF2_ITERATIONS: 600000,
 
